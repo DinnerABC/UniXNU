@@ -50,3 +50,16 @@ UBSan under Homebrew Python 3.14. This covers the existing 8 GiB cases, not
 DDR12 qualification. DDR12 malformed input, ownership, peripherals, pressure
 and sleep/wake still need hardware qualification with a recorded full input
 combination before deployment.
+
+## Inactive swap candidate
+
+`macos-bounded-compressor-swap.patch` is preserved in a separate commit for
+review and future work. It is deliberately absent from `patches/xnu/series`.
+It adds a 75% activation / two-thirds release hysteresis policy for bounded
+compressor capacity on small-VA ARM64 macOS with CONFIG_FREEZE, including
+ordinary swap admission and I/O throttling. Emergency limits remain intact.
+The candidate exposes read-only counters and supports the boot disable
+argument `vm-compressor-capacity-swap=0` once explicitly selected in a series.
+It has not been kernel-built, booted or disk-swap-roundtrip qualified. Merely
+checking out this branch does not enable it. Do not treat historical zero
+swap counters as proof of successful disk exchange.

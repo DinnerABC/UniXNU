@@ -1,0 +1,171 @@
+Subject: [LOCAL CANDIDATE] macOS bounded compressor capacity swap
+
+Base: xnu-12377.121.6 with the current 26C5035r sheng patch stack.
+Small-VA ARM64 macOS with CONFIG_FREEZE can exhaust its resident compressor
+input/segment limits while the ordinary physical-memory ratio still looks
+healthy, especially after late outside-window memory adoption. Add a 75% /
+two-thirds hysteresis trigger to ordinary swap admission and I/O throttling.
+Keep the 98% emergency path, hard limits, and swap-file failure handling.
+Use actual resident input pages, excluding single-value-hash-only pages.
+The advisory helper does not allocate, lock, perform I/O or change VM limits.
+Also initialize the existing macOS/JETSAM thrashing flag before early gotos.
+
+Disable with vm-compressor-capacity-swap=0 at boot. Read-only observations:
+vm.compressor_capacity_swap, vm.compressor_capacity_pressure,
+vm.compressor_capacity_swap_activations. Thresholds are experimental.
+This candidate has not been built, booted or disk-swap-roundtrip qualified.
+
+diff --git a/bsd/vm/vm_unix.c b/bsd/vm/vm_unix.c
+index a958991..5403cb2 100644
+--- a/bsd/vm/vm_unix.c
++++ b/bsd/vm/vm_unix.c
+@@ -691,6 +691,18 @@ SYSCTL_SCALABLE_COUNTER(_vm, page_worker_inheritor_sleeps, page_worker_inheritor
+ #endif /* DEVELOPMENT || DEBUG */
+ #endif /* PAGE_SLEEP_WITH_INHERITOR */
+ 
++#if VM_COMPRESSOR_CAPACITY_SWAP_SUPPORTED
++extern int vm_compressor_capacity_swap_enabled;
++extern int vm_compressor_capacity_pressure;
++SCALABLE_COUNTER_DECLARE(vm_compressor_capacity_swap_activations);
++SYSCTL_INT(_vm, OID_AUTO, compressor_capacity_swap, CTLFLAG_RD | CTLFLAG_LOCKED,
++    &vm_compressor_capacity_swap_enabled, 0, "Bounded compressor capacity swap policy");
++SYSCTL_INT(_vm, OID_AUTO, compressor_capacity_pressure, CTLFLAG_RD | CTLFLAG_LOCKED,
++    &vm_compressor_capacity_pressure, 0, "Bounded compressor capacity pressure latch");
++SYSCTL_SCALABLE_COUNTER(_vm, compressor_capacity_swap_activations,
++    vm_compressor_capacity_swap_activations, "Bounded compressor capacity pressure activations");
++#endif /* VM_COMPRESSOR_CAPACITY_SWAP_SUPPORTED */
++
+ #if COMPRESSOR_PAGEOUT_CHEADS_MAX_COUNT > 1
+ extern uint32_t vm_cheads;
+ extern vm_chead_select_t vm_chead_select;
+diff --git a/osfmk/vm/vm_compressor.c b/osfmk/vm/vm_compressor.c
+index 729ee54..abe3a34 100644
+--- a/osfmk/vm/vm_compressor.c
++++ b/osfmk/vm/vm_compressor.c
+@@ -172,6 +172,11 @@ struct  freezer_context freezer_context_global;
+ #endif /* CONFIG_FREEZE */
+ 
+ TUNABLE(uint32_t, vm_compression_limit, "vm_compression_limit", 0);
++#if VM_COMPRESSOR_CAPACITY_SWAP_SUPPORTED
++TUNABLE(int, vm_compressor_capacity_swap_enabled, "vm-compressor-capacity-swap", 1);
++int vm_compressor_capacity_pressure;
++SCALABLE_COUNTER_DEFINE(vm_compressor_capacity_swap_activations);
++#endif
+ boolean_t             vm_compressor_is_active = 0;
+ int vm_swapin_iotier_boost_enabled;
+ SCALABLE_COUNTER_DEFINE(vm_swapin_iotier_grants);
+@@ -571,6 +576,53 @@ vm_compressor_segments_nearing_limit(void)
+ 	return segments > c_segments_nearing_limit;
+ }
+ 
++#if VM_COMPRESSOR_CAPACITY_SWAP_SUPPORTED
++/*
++ * Late physical-memory adoption need not grow the early compressor reservation.
++ * The ordinary macOS physical-memory ratio can then remain healthy until the
++ * resident input-page or segment limit is exhausted. Request ordinary swap at
++ * 3/4 of either capacity and release it only when both are at most 2/3 full.
++ * These advisory thresholds leave the existing 98% emergency checks intact.
++ *
++ * This helper is also called under swapper locks: take no locks and do no I/O.
++ * The counters are independent snapshots. A failed segment subtraction must
++ * not clear existing pressure; a later evaluation will retry the snapshot.
++ */
++bool
++vm_compressor_capacity_needs_swap(void)
++{
++	if (!vm_compressor_capacity_swap_enabled || !VM_CONFIG_SWAP_IS_ACTIVE ||
++	    !freezer_incore_cseg_acct || !c_segment_pages_compressed_limit ||
++	    !c_segments_incore_limit) {
++		return false;
++	}
++
++	int pressure = os_atomic_load(&vm_compressor_capacity_pressure, relaxed);
++	int32_t incore = os_atomic_load(&c_segment_pages_compressed_incore, relaxed);
++	uint64_t pages = incore > 0 ? (uint64_t)incore : 0;
++	uint64_t segments = os_atomic_load(&c_segment_count, relaxed);
++	uint64_t swapped = os_atomic_load(&c_swappedout_count, relaxed);
++	uint64_t sparse = os_atomic_load(&c_swappedout_sparse_count, relaxed);
++	bool segments_valid = !os_sub_overflow(segments, swapped, &segments);
++	if (segments_valid) {
++		segments_valid = !os_sub_overflow(segments, sparse, &segments);
++	}
++
++	bool high = pages * 4 >= (uint64_t)c_segment_pages_compressed_limit * 3 ||
++	    (segments_valid && segments * 4 >= (uint64_t)c_segments_incore_limit * 3);
++	bool low = pages * 3 <= (uint64_t)c_segment_pages_compressed_limit * 2 &&
++	    segments_valid && segments * 3 <= (uint64_t)c_segments_incore_limit * 2;
++	if (!pressure && high) {
++		if (os_atomic_cmpxchg(&vm_compressor_capacity_pressure, 0, 1, relaxed)) {
++			counter_inc(&vm_compressor_capacity_swap_activations);
++		}
++	} else if (pressure && low) {
++		(void)os_atomic_cmpxchg(&vm_compressor_capacity_pressure, 1, 0, relaxed);
++	}
++	return os_atomic_load(&vm_compressor_capacity_pressure, relaxed) != 0;
++}
++#endif /* VM_COMPRESSOR_CAPACITY_SWAP_SUPPORTED */
++
+ bool
+ vm_compressor_low_on_space(void)
+ {
+@@ -2856,6 +2908,10 @@ static bool
+ compressor_needs_to_swap()
+ {
+ 	bool should_swap = false;
++#if XNU_TARGET_OS_OSX && __arm64__ && CONFIG_JETSAM
++	/* The early swap/ripe paths jump directly to check_if_low_space. */
++	bool compressor_is_thrashing = false;
++#endif
+ 	if (vm_compressor_swapout_is_ripe()) {
+ 		should_swap = true;
+ 		goto check_if_low_space;
+@@ -2872,9 +2928,6 @@ compressor_needs_to_swap()
+ 	/*
+ 	 * Thrashing detection disabled.
+ 	 */
+-#if CONFIG_JETSAM
+-	bool compressor_is_thrashing = false;
+-#endif
+ #else /* (XNU_TARGET_OS_OSX && __arm64__) */
+ 
+ 	bool compressor_is_thrashing = vm_compressor_is_thrashing();
+diff --git a/osfmk/vm/vm_compressor_xnu.h b/osfmk/vm/vm_compressor_xnu.h
+index 7afe53d..7ea1e98 100644
+--- a/osfmk/vm/vm_compressor_xnu.h
++++ b/osfmk/vm/vm_compressor_xnu.h
+@@ -390,6 +390,16 @@ extern uint32_t vm_compressor_majorcompact_threshold_divisor_overridden;
+ extern uint32_t vm_compressor_unthrottle_threshold_divisor_overridden;
+ extern uint32_t vm_compressor_catchup_threshold_divisor_overridden;
+ 
++/* The embedded ARM64 layout has a bounded compressor VA reservation. */
++#if XNU_TARGET_OS_OSX && defined(__arm64__) && !defined(ARM_LARGE_MEMORY) && CONFIG_FREEZE
++#define VM_COMPRESSOR_CAPACITY_SWAP_SUPPORTED 1
++extern bool vm_compressor_capacity_needs_swap(void);
++#define VM_COMPRESSOR_CAPACITY_PRESSURE() vm_compressor_capacity_needs_swap()
++#else
++#define VM_COMPRESSOR_CAPACITY_SWAP_SUPPORTED 0
++#define VM_COMPRESSOR_CAPACITY_PRESSURE() false
++#endif
++
+ struct vm_compressor_kdp_state {
+ 	char           *kc_scratch_bufs;
+ 	char           *kc_decompressed_pages;
+@@ -430,12 +440,15 @@ extern void vm_compressor_kdp_teardown(void);
+ #define COMPRESSOR_NEEDS_TO_SWAP()              (((AVAILABLE_NON_COMPRESSED_MEMORY < VM_PAGE_COMPRESSOR_SWAP_THRESHOLD) || \
+ 	                                          (AVAILABLE_NON_COMPRESSED_MEMORY < AVAILABLE_NON_COMPRESSED_MIN)) ? 1 : 0)
+ #else /* !XNU_TARGET_OS_OSX */
+-#define COMPRESSOR_NEEDS_TO_SWAP()              ((AVAILABLE_NON_COMPRESSED_MEMORY < VM_PAGE_COMPRESSOR_SWAP_THRESHOLD) ? 1 : 0)
++#define COMPRESSOR_NEEDS_TO_SWAP()              (((AVAILABLE_NON_COMPRESSED_MEMORY < VM_PAGE_COMPRESSOR_SWAP_THRESHOLD) || \
++	                                          VM_COMPRESSOR_CAPACITY_PRESSURE()) ? 1 : 0)
+ #endif /* !XNU_TARGET_OS_OSX */
+ 
+ #define HARD_THROTTLE_LIMIT_REACHED()           ((AVAILABLE_NON_COMPRESSED_MEMORY < VM_PAGE_COMPRESSOR_HARD_THROTTLE_THRESHOLD) ? 1 : 0)
+-#define SWAPPER_NEEDS_TO_UNTHROTTLE()           ((AVAILABLE_NON_COMPRESSED_MEMORY < VM_PAGE_COMPRESSOR_SWAP_UNTHROTTLE_THRESHOLD) ? 1 : 0)
+-#define SWAPPER_NEEDS_TO_RETHROTTLE()           ((AVAILABLE_NON_COMPRESSED_MEMORY > VM_PAGE_COMPRESSOR_SWAP_RETHROTTLE_THRESHOLD) ? 1 : 0)
++#define SWAPPER_NEEDS_TO_UNTHROTTLE()           (((AVAILABLE_NON_COMPRESSED_MEMORY < VM_PAGE_COMPRESSOR_SWAP_UNTHROTTLE_THRESHOLD) || \
++	                                          VM_COMPRESSOR_CAPACITY_PRESSURE()) ? 1 : 0)
++#define SWAPPER_NEEDS_TO_RETHROTTLE()           (((AVAILABLE_NON_COMPRESSED_MEMORY > VM_PAGE_COMPRESSOR_SWAP_RETHROTTLE_THRESHOLD) && \
++	                                          !VM_COMPRESSOR_CAPACITY_PRESSURE()) ? 1 : 0)
+ #define SWAPPER_NEEDS_TO_CATCHUP()              ((AVAILABLE_NON_COMPRESSED_MEMORY < VM_PAGE_COMPRESSOR_SWAP_CATCHUP_THRESHOLD) ? 1 : 0)
+ #define SWAPPER_HAS_CAUGHTUP()                  ((AVAILABLE_NON_COMPRESSED_MEMORY > VM_PAGE_COMPRESSOR_SWAP_HAS_CAUGHTUP_THRESHOLD) ? 1 : 0)
+ 

@@ -36,3 +36,12 @@ DarwinBoot，不独立升级组件。`memory-outside=0` 只关闭 XNU 收编，�
 上游 libfdt 做临时适配，在 Homebrew Python 3.14 下严格 Clang 编译和 UBSan 通过
 原有 8 GiB 用例；这不覆盖 DDR12 资格验证。DDR12 非法输入、内存归属、外设并发、
 压力及睡眠唤醒，仍需在记录完整输入组合后进行硬件验证。
+
+## 未启用的 swap 候选
+
+`macos-bounded-compressor-swap.patch` 用独立提交保存，供后续审查与开发；刻意没有
+加入 `patches/xnu/series`。它针对带 CONFIG_FREEZE 的小 VA ARM64 macOS，增加
+75% 触发、两者均降至三分之二后解除的压缩器容量滞回策略，接通普通换出与 I/O
+节流，保留紧急容量保护。显式加入 series 后可读取新增只读计数，也可用
+`vm-compressor-capacity-swap=0` 关闭策略。该候选未完成内核构建、启动或磁盘
+swapout/swapin 往返验证。仅检出此分支不会启用；历史零交换计数不等于交换通过。
