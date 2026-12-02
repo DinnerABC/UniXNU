@@ -1,5 +1,7 @@
 # 小米平板 6S Pro（sheng）
 
+本机 fork 实验：[sheng DDR12 内存扩展](/zh/porting/sheng-ddr12-local)。
+
 [UniXNU/UniXNU-sheng](https://github.com/UniXNU/UniXNU-sheng)
 
 <div v-pre>

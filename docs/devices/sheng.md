@@ -1,5 +1,7 @@
 # Xiaomi Pad 6S Pro \(sheng\)
 
+Local fork experiment: [sheng DDR12 memory extension](/porting/sheng-ddr12-local).
+
 [UniXNU/UniXNU-sheng](https://github.com/UniXNU/UniXNU-sheng)
 
 <div v-pre>
