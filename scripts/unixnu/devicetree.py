@@ -203,9 +203,9 @@ def arm_io_window(hardware):
 
 
 STRINGS = {'compatible', 'device_type', 'reg-names', 'interrupt-names', 'clock-names', 'method'}
-U32 = {'phandle', 'linux,phandle', '#interrupt-cells', '#iommu-cells', '#clock-cells', 'clock-frequency', 'timebase-frequency', 'transport-encoding', 'transport-speed'}
-U64 = {'redistributor-stride'}
-FLAGS = {'interrupt-controller', 'dma-coherent'}
+U32 = {'phandle', 'linux,phandle', '#interrupt-cells', '#iommu-cells', '#clock-cells', 'clock-frequency', 'timebase-frequency', 'transport-encoding', 'transport-speed', 'p8,timer-intid', 'p8,spi-intid', 'p8,msm8998-direct-dma'}
+U64 = {'redistributor-stride', 'p8,hc-physical'}
+FLAGS = {'interrupt-controller', 'dma-coherent', 'p8,read-only', 'p8,warm-link-only'}
 REFERENCES = {'interrupt-parent': None, 'iommus': '#iommu-cells', 'clocks': '#clock-cells'}
 
 
@@ -369,12 +369,14 @@ def generate(dtb, config, *, unique_chip_id=None, data=False, trust=False, addon
     for child, value in chosen_table.items():
         if child not in PROPERTY_TYPES and not isinstance(value, dict):
             raise Error(f'ADT node chosen: {child} is neither a property type nor a child node')
-    chosen_children = [platform_node(child, value) for child, value in chosen_table.items() if child not in PROPERTY_TYPES]
+    manifest_props = typed_properties(chosen_table['manifest-properties']) if 'manifest-properties' in chosen_table else []
+    chosen_children = [platform_node(child, value) for child, value in chosen_table.items()
+                       if child not in PROPERTY_TYPES and child != 'manifest-properties']
     mappings = [('PackedRAMDisk' if options.get('packed_data_ramdisk') else 'RAMDisk', bytes(16))] if data else []
     mappings += [('TrustCache', bytes(16))] if trust else []
     mappings += [('GpuAddon', bytes(16))] if addon else []
     mappings += [('RootPolicies', bytes(16))] if root_policies else []
-    children = [node('chosen', chosen, [node('memory-map', mappings), node('manifest-properties'), *chosen_children])]
+    children = [node('chosen', chosen, [node('memory-map', mappings), node('manifest-properties', manifest_props), *chosen_children])]
     cpus = next((entry for entry in root.children if entry.name == 'cpus'), None)
     if cpus is None:
         raise Error('Hardware DTS requires /cpus')

@@ -1,6 +1,6 @@
 [submodule "drivers/ArmCpu"]
 	path = drivers/ArmCpu
-	url = https://github.com/UniXNU/ArmCpu.git
+	url = https://github.com/DinnerABC/ArmCpu.git
 [submodule "drivers/ArmDTPlatform"]
 	path = drivers/ArmDTPlatform
 	url = https://github.com/UniXNU/ArmDTPlatform.git
@@ -9,7 +9,7 @@
 	url = https://github.com/UniXNU/ArmVirtPlatform.git
 [submodule "drivers/DarwinBoot"]
 	path = drivers/DarwinBoot
-	url = https://github.com/UniXNU/DarwinBoot.git
+	url = https://github.com/DinnerABC/DarwinBoot.git
 [submodule "drivers/SoftwareAES"]
 	path = drivers/SoftwareAES
 	url = https://github.com/UniXNU/SoftwareAES.git
@@ -51,7 +51,7 @@
 	url = https://github.com/UniXNU/ArmSmmu4K.git
 [submodule "kits/XnuPrelink"]
 	path = kits/XnuPrelink
-	url = https://github.com/UniXNU/XnuPrelink.git
+	url = https://github.com/DinnerABC/XnuPrelink.git
 [submodule "kits/VerifiedRoot"]
 	path = kits/VerifiedRoot
 	url = https://github.com/UniXNU/VerifiedRoot.git

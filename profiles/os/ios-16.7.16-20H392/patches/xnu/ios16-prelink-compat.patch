@@ -1,0 +1,362 @@
+diff --git a/bsd/vfs/vfs_syscalls.c b/bsd/vfs/vfs_syscalls.c
+index 34c921b..4db1f27 100644
+--- a/bsd/vfs/vfs_syscalls.c
++++ b/bsd/vfs/vfs_syscalls.c
+@@ -12413,6 +12413,22 @@ vfs_materialize_file(
+ 	           NULL);
+ }
+ 
++/* iOS 16.7.16 (20H392) kext prelink compatibility shims on XNU 10063.141.1 */
++int resolve_nspace_item(struct vnode *vp, uint64_t op);
++int
++resolve_nspace_item(struct vnode *vp, uint64_t op)
++{
++	return vfs_materialize_item(vp, (uint32_t)op, -1, -1, NULL, 0, NULL);
++}
++
++int nspace_snapshot_event(vnode_t vp, time_t ctime, uint64_t op_type, void *arg);
++int
++nspace_snapshot_event(__unused vnode_t vp, __unused time_t ctime,
++    __unused uint64_t op_type, __unused void *arg)
++{
++	return 0;
++}
++
+ /*
+  * vfs_materialize_dir:
+  *
+diff --git a/iokit/Kernel/IOUserServer.cpp b/iokit/Kernel/IOUserServer.cpp
+index b14ca9c..28344ed 100644
+--- a/iokit/Kernel/IOUserServer.cpp
++++ b/iokit/Kernel/IOUserServer.cpp
+@@ -3589,15 +3589,15 @@ IOUserServer::rpc(IORPC rpc)
+ 
+ /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+ 
+-static IORPCMessage *
+-IORPCMessageFromMachReply(IORPCMessageMach * msg)
++extern "C" IORPCMessage * IORPCMessageFromMach(IORPCMessageMach * msg, bool reply);
++extern "C" IORPCMessage *
++IORPCMessageFromMach(IORPCMessageMach * msg, bool reply)
+ {
+ 	mach_msg_size_t              idx, count;
+ 	mach_msg_port_descriptor_t * desc;
+ 	mach_msg_port_descriptor_t * maxDesc;
+ 	size_t                       size, msgsize;
+ 	bool                         upgrade;
+-	bool                         reply = true;
+ 
+ 	msgsize = msg->msgh.msgh_size;
+ 	count   = msg->msgh_body.msgh_descriptor_count;
+@@ -3629,6 +3629,12 @@ IORPCMessageFromMachReply(IORPCMessageMach * msg)
+ 	return (IORPCMessage *)(uintptr_t) desc;
+ }
+ 
++static IORPCMessage *
++IORPCMessageFromMachReply(IORPCMessageMach * msg)
++{
++	return IORPCMessageFromMach(msg, true);
++}
++
+ ipc_port_t
+ IOUserServer::copySendRightForObject(OSObject * object, ipc_kobject_type_t type)
+ {
+--- a/bsd/vm/vm_unix.c
++++ b/bsd/vm/vm_unix.c
+@@ -2239,11 +2239,11 @@
+ static boolean_t
+ native_owner_shared_cache_carrier(vnode_t process_root, vnode_t file)
+ {
+-	const char *root_uuid = "04769D26-2CA0-4825-B443-E2E5F88300F2";
++	const char *root_uuid = "DADD93F8-DBBF-4B17-A1DF-0F11E64172F7";
+ #if defined(XNU_OWNER_CACHE_CARRIER_WRONG_UUID) && XNU_OWNER_CACHE_CARRIER_WRONG_UUID
+ 	const char *cache_uuid = "9846FE78-2910-4297-AF97-D59BB6F8FC16";
+ #else
+-	const char *cache_uuid = "8846FE78-2910-4297-AF97-D59BB6F8FC16";
++	const char *cache_uuid = "96096B28-B6DC-4BC7-9D3A-2632A0FE53F1";
+ #endif
+ 	const char *directory = "/private/preboot/System/Library/Caches/com.apple.dyld";
+ 	vnode_t expected_parent = NULLVP, device_vnode;
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -7079,7 +7079,9 @@
+ native_owner_cache_prepare(proc_t p, user_addr_t scratch, user_addr_t *envp)
+ {
+ #ifndef XNU_OWNER_CACHE_VOLUME_UUID
+-#define XNU_OWNER_CACHE_VOLUME_UUID "8846FE78-2910-4297-AF97-D59BB6F8FC16"
++#define XNU_OWNER_CACHE_VOLUME_UUID "96096B28-B6DC-4BC7-9D3A-2632A0FE53F1"
+ #endif
++#undef XNU_OWNER_DATA_VOLUME_UUID
++#define XNU_OWNER_DATA_VOLUME_UUID "C0E73A5C-74A5-4E41-9313-95E1ADA7EB4B"
+ 	const char *volume = XNU_OWNER_CACHE_VOLUME_UUID;
+ #if defined(XNU_OWNER_UNION_SYSTEMOS) && XNU_OWNER_UNION_SYSTEMOS
+@@ -7186,7 +7186,7 @@
+ 	if (!root_recheck) error = EAUTH;
+ #if defined(XNU_OWNER_BOOT_MANIFEST) && XNU_OWNER_BOOT_MANIFEST
+ 	if (!error && cache_authorized && root_recheck &&
+-	    !native_owner_publish_boot_manifest(root_device, "04769D26-2CA0-4825-B443-E2E5F88300F2",
++	    !native_owner_publish_boot_manifest(root_device, "DADD93F8-DBBF-4B17-A1DF-0F11E64172F7",
+ 	        selected, volume)) error = EAUTH;
+ #endif
+ #if defined(XNU_OWNER_CACHE_STARTUP) && XNU_OWNER_CACHE_STARTUP
+--- a/osfmk/prng/entropy.c
++++ b/osfmk/prng/entropy.c
+@@ -28,6 +28,7 @@
+ 
+ #include <libkern/crypto/sha2.h>
+ #include <libkern/crypto/crypto.h>
++#include <libkern/crypto/crypto_internal.h>
+ #include <os/atomic_private.h>
+ #include <kern/assert.h>
+ #include <kern/percpu.h>
+@@ -138,6 +139,7 @@
+ 
+ static entropy_cpu_data_t PERCPU_DATA(entropy_cpu_data);
+ 
++static bool entropy_sha512_initialized;
+ int entropy_health_startup_done;
+ entropy_health_stats_t entropy_health_rct_stats;
+ entropy_health_stats_t entropy_health_apt_stats;
+@@ -199,7 +201,14 @@
+ void
+ entropy_init(void)
+ {
+-	SHA512_Init(&entropy_data.sha512_ctx);
++	/*
++	 * iOS 16 corecrypto (v12.0) invokes register_and_init_prng() before
++	 * register_crypto_functions(), so g_crypto_funcs may still be NULL.
++	 */
++	if (g_crypto_funcs != NULL) {
++		SHA512_Init(&entropy_data.sha512_ctx);
++		entropy_sha512_initialized = true;
++	}
+ 
+ 	lck_grp_init(&entropy_data.lock_group, "entropy-data", LCK_GRP_ATTR_NULL);
+ 	lck_mtx_init(&entropy_data.mutex, &entropy_data.lock_group, LCK_ATTR_NULL);
+@@ -487,6 +496,14 @@
+ 		return sample_count;
+ 	}
+ 
++	if (__improbable(!entropy_sha512_initialized)) {
++		if (g_crypto_funcs == NULL) {
++			goto out;
++		}
++		SHA512_Init(&entropy_data.sha512_ctx);
++		entropy_sha512_initialized = true;
++	}
++
+ 	health_test_result_t health_test_result = health_test_success;
+ 
+ 	// We accumulate entropy from all CPUs.
+--- a/iokit/bsddev/IOKitBSDInit.cpp
++++ b/iokit/bsddev/IOKitBSDInit.cpp
+@@ -603,7 +603,20 @@
+ 	IORegistryEntry *chosen = IORegistryEntry::fromPath("/chosen", gIODTPlane);
+ 	if (!chosen) { native_owner_boot_manifest_status = 2; return 0; }
+-	// Never replace an existing firmware/Apple identity with an owner identity.
+-	if (chosen->getProperty("boot-manifest-hash") || chosen->getProperty("owner-boot-manifest-domain")) {
++	// Never replace an existing non-zero firmware/Apple identity with an owner identity,
++	// but allow replacing an all-zero 48-byte placeholder required by iOS 16 AppleImage4.
++	OSObject *existingHash = chosen->getProperty("boot-manifest-hash");
++	bool zeroPlaceholder = false;
++	if (existingHash) {
++		OSData *existingData = OSDynamicCast(OSData, existingHash);
++		if (existingData && existingData->getLength() == sizeof(digest)) {
++			const uint8_t *bytes = reinterpret_cast<const uint8_t *>(existingData->getBytesNoCopy());
++			zeroPlaceholder = bytes != NULL;
++			for (size_t i = 0; zeroPlaceholder && i < sizeof(digest); ++i) {
++				if (bytes[i] != 0) zeroPlaceholder = false;
++			}
++		}
++	}
++	if ((existingHash && !zeroPlaceholder) || chosen->getProperty("owner-boot-manifest-domain")) {
+ 		chosen->release();
+ 		native_owner_boot_manifest_status = 3;
+ 		return 0;
+--- a/osfmk/mach/task.defs
++++ b/osfmk/mach/task.defs
+@@ -132,7 +132,7 @@
+  *	Stash a handful of ports for the target task; child
+  *	tasks inherit this stash at task_create time.
+  */
+-#if LIBSYSCALL_INTERFACE
++#if LIBSYSCALL_INTERFACE || KERNEL_SERVER
+ routine	mach_ports_register(
+ 		target_task	: task_t;
+ 		init_port_set	: mach_port_array_t =
+@@ -148,7 +148,7 @@
+ /*
+  *	Retrieve the stashed ports for the target task.
+  */
+-#if LIBSYSCALL_INTERFACE
++#if LIBSYSCALL_INTERFACE || KERNEL_SERVER
+ routine	mach_ports_lookup(
+ 		target_task	: task_t;
+ 	out	init_port_set	: mach_port_array_t =
+--- a/osfmk/kern/ipc_tt.c
++++ b/osfmk/kern/ipc_tt.c
+@@ -2370,7 +2370,7 @@
+  *		KERN_RESOURCE_SHORTAGE	Couldn't allocate memory.
+  */
+ 
+-kern_return_t
++static kern_return_t
+ _kernelrpc_mach_ports_lookup3(
+ 	task_t                  task,
+ 	ipc_port_t             *port1,
+@@ -2396,5 +2396,70 @@
+ 	return KERN_SUCCESS;
+ }
+ 
++/*
++ * iOS 16 (XNU 8796) libsystem_kernel sends legacy OOL mach_port_array_t MIG
++ * messages for routine IDs 3403 (mach_ports_register) and 3404
++ * (mach_ports_lookup). Restore the legacy server entrypoints on XNU 10063.
++ */
++kern_return_t
++mach_ports_register(
++	task_t                  task,
++	mach_port_array_t       memory,
++	mach_msg_type_number_t  portsCnt)
++{
++	ipc_port_t ports[TASK_PORT_REGISTER_MAX] = { IP_NULL, IP_NULL, IP_NULL };
++	kern_return_t kr;
++
++	if (task == TASK_NULL || portsCnt > TASK_PORT_REGISTER_MAX ||
++	    (portsCnt != 0 && memory == NULL)) {
++		return KERN_INVALID_ARGUMENT;
++	}
++
++	for (mach_msg_type_number_t i = 0; i < portsCnt; i++) {
++		ports[i] = memory[i].port;
++	}
++
++	kr = _kernelrpc_mach_ports_register3(task, ports[0], ports[1], ports[2]);
++	if (kr == KERN_SUCCESS && memory != NULL && portsCnt != 0) {
++		mach_port_array_free(memory, portsCnt);
++	}
++
++	return kr;
++}
++
++kern_return_t
++mach_ports_lookup(
++	task_t                  task,
++	mach_port_array_t      *portsp,
++	mach_msg_type_number_t *portsCnt)
++{
++	mach_port_array_t memory;
++	ipc_port_t ports[TASK_PORT_REGISTER_MAX] = { IP_NULL, IP_NULL, IP_NULL };
++	kern_return_t kr;
++
++	if (task == TASK_NULL) {
++		return KERN_INVALID_ARGUMENT;
++	}
++
++	memory = mach_port_array_alloc(TASK_PORT_REGISTER_MAX, Z_WAITOK);
++	if (memory == NULL) {
++		return KERN_RESOURCE_SHORTAGE;
++	}
++
++	kr = _kernelrpc_mach_ports_lookup3(task, &ports[0], &ports[1], &ports[2]);
++	if (kr != KERN_SUCCESS) {
++		mach_port_array_free(memory, TASK_PORT_REGISTER_MAX);
++		return kr;
++	}
++
++	for (int i = 0; i < TASK_PORT_REGISTER_MAX; i++) {
++		memory[i].port = ports[i];
++	}
++
++	*portsp = memory;
++	*portsCnt = TASK_PORT_REGISTER_MAX;
++	return KERN_SUCCESS;
++}
++
+ static kern_return_t
+ task_conversion_eval_internal(
+--- a/iokit/Kernel/IOUserClient.cpp
++++ b/iokit/Kernel/IOUserClient.cpp
+@@ -623,12 +623,36 @@
+ 	OSIncrementAtomic(&__ipc);
+ }
+ 
++void cheeseburger_bootlog_step(const char *tag) __attribute__((weak_import));
++extern vm_offset_t vm_kernel_slide;
++static int uc_diag_logged = 0;
++
++static inline bool
++uc_vptr_bad(uintptr_t vp)
++{
++	uint64_t unslid = (uint64_t)vp - (uint64_t)vm_kernel_slide;
++	return (vp & 0x7ULL) != 0 ||
++	       unslid < 0xfffffff003000000ULL ||
++	       unslid >= 0xfffffff00d000000ULL;
++}
++
+ void
+ IOUserClient::ipcExit(int locking)
+ {
+ 	bool finalize = false;
+ 
+ 	assert(__ipc);
++	uintptr_t vp = *(volatile uintptr_t *)this;
++	if (__improbable(uc_vptr_bad(vp))) {
++		if (cheeseburger_bootlog_step && __atomic_fetch_add(&uc_diag_logged, 1, __ATOMIC_RELAXED) < 4) {
++			char buf[128];
++			uint64_t lr = (uint64_t)(uintptr_t)__builtin_return_address(0) - (uint64_t)vm_kernel_slide;
++			snprintf(buf, sizeof(buf), "uc_ex_p%d_lr%llx_v%llx_o%llx",
++			    proc_selfpid(), (unsigned long long)lr, (unsigned long long)vp,
++			    (unsigned long long)(uintptr_t)this);
++			cheeseburger_bootlog_step(buf);
++		}
++	}
+ 	if (1 == OSDecrementAtomic(&__ipc) && isInactive()) {
+ 		IOLockLock(gIOObjectPortLock);
+ 		if ((finalize = __ipcFinal)) {
+@@ -4575,8 +4599,20 @@
+ 	IOStatisticsClientCall();
+ 
+ 	if (client->sharedInstance || OSCompareAndSwap8(0, 1, &client->closed)) {
++		const char *cls = client->getMetaClass()->getClassName();
++		uintptr_t v0 = *(volatile uintptr_t *)client;
+ 		client->ipcEnter(kIPCLockWrite);
+ 		client->clientClose();
++		uintptr_t v1 = *(volatile uintptr_t *)client;
++		if (__improbable(v1 != v0)) {
++			if (cheeseburger_bootlog_step && __atomic_fetch_add(&uc_diag_logged, 1, __ATOMIC_RELAXED) < 4) {
++				char buf[128];
++				snprintf(buf, sizeof(buf), "uc_cl_%.20s_p%d_v%llx_o%llx",
++				    cls ? cls : "null", proc_selfpid(),
++				    (unsigned long long)v1, (unsigned long long)(uintptr_t)client);
++				cheeseburger_bootlog_step(buf);
++			}
++		}
+ 		client->ipcExit(kIPCLockWrite);
+ 	} else {
+ 		IOLog("ignored is_io_service_close(0x%qx,%s)\n",
+@@ -6427,12 +6463,24 @@
+ {
+ 	IOReturn ret;
+ 
++	const char *cls = getMetaClass()->getClassName();
++	uintptr_t v0 = *(volatile uintptr_t *)this;
+ 	ipcEnter(defaultLocking ? (defaultLockingSingleThreadExternalMethod ? kIPCLockWrite : kIPCLockRead) : kIPCLockNone);
+ 	if (uc2022) {
+ 		ret = ((IOUserClient2022 *) this)->externalMethod(selector, (IOExternalMethodArgumentsOpaque *) args);
+ 	} else {
+ 		ret = externalMethod(selector, args);
+ 	}
++	uintptr_t v1 = *(volatile uintptr_t *)this;
++	if (__improbable(v1 != v0)) {
++		if (cheeseburger_bootlog_step && __atomic_fetch_add(&uc_diag_logged, 1, __ATOMIC_RELAXED) < 4) {
++			char buf[128];
++			snprintf(buf, sizeof(buf), "uc_em_%.20s_s%u_p%d_v%llx_o%llx",
++			    cls ? cls : "null", (unsigned)selector, proc_selfpid(),
++			    (unsigned long long)v1, (unsigned long long)(uintptr_t)this);
++			cheeseburger_bootlog_step(buf);
++		}
++	}
+ 	ipcExit(defaultLocking ? (defaultLockingSingleThreadExternalMethod ? kIPCLockWrite : kIPCLockRead) : kIPCLockNone);
+ 
+ 	return ret;
