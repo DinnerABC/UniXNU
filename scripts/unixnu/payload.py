@@ -17,6 +17,7 @@ import tempfile
 from pathlib import Path
 
 from . import kernel as kernel_step
+from .config import ROOT_PARTITION_ARG, check_root_partition_arguments, root_storage
 from .util import Error, expand, log, run, sha256_file, tool
 
 EPOCH = 315532800   # 1980-01-01, the first FAT timestamp; keeps the volume reproducible
@@ -40,6 +41,27 @@ def finish_build(ctx):
 def require_complete(ctx):
     if (paths(ctx)[0] / '.build-pending').exists():
         raise Error('the latest payload build did not complete; rerun unixnu build payload successfully before bootimg')
+    report = paths(ctx)[2]
+    storage = root_storage(ctx)
+    if not report.is_file() and (storage['root_partition'] != 'userdata' or
+                                 getattr(ctx.args, 'root_partition_bytes', None) is not None):
+        raise Error('payload root storage is not recorded; rebuild payload before bootimg')
+    if report.is_file():
+        recorded = json.loads(report.read_text())
+        if recorded.get('root_storage') != storage:
+            # Older reports describe only the original implicit userdata path.
+            legacy = ('root_storage' not in recorded and storage['root_partition'] == 'userdata'
+                      and getattr(ctx.args, 'root_partition_bytes', None) is None)
+            if not legacy:
+                raise Error('payload root storage differs from build inputs; rebuild payload before bootimg')
+        arguments = recorded['kernel_args'].split()
+        check_root_partition_arguments(storage['root_partition'], arguments)
+        native = 'native-ufs-root=1' in arguments
+        partitions = [item for item in arguments if item.split('=', 1)[0] == ROOT_PARTITION_ARG]
+        if ((partitions and not native) or len(partitions) > 1 or
+                (native and storage['root_partition'] != 'userdata' and
+                 partitions != [f'{ROOT_PARTITION_ARG}={storage["root_partition"]}'])):
+            raise Error('payload kernel arguments do not select the configured root partition; rebuild payload')
 
 
 def check_args(arguments):
@@ -52,6 +74,34 @@ def check_args(arguments):
     if len(line) > 1000:
         raise Error(f'the kernel command line is {len(line)} bytes; the limit is 1000')
     return line
+
+
+def kernel_arguments(ctx):
+    """Merge ordinary boot switches, but keep the native UFS target bound to build inputs."""
+    spec = ctx.board.get('payload', {})
+    extra = list(getattr(ctx.args, 'kernel_arg', None) or [])
+    board_args = spec.get('kernel_args', [])
+    name = root_storage(ctx)['root_partition']
+    candidates = [*getattr(ctx.args, 'root_partition_args', []), *extra, *board_args]
+    check_root_partition_arguments(name, candidates)
+    # Extra switches replace board switches and stay first (notably autoreset).
+    names = {item.split('=', 1)[0] for item in extra}
+    arguments = extra + [item for item in board_args if item.split('=', 1)[0] not in names]
+    native_root = 'native-ufs-root=1' in arguments
+    explicit_partition = any(item.split('=', 1)[0] == ROOT_PARTITION_ARG for item in candidates)
+    if explicit_partition and not native_root:
+        raise Error(f'{ROOT_PARTITION_ARG} requires native-ufs-root=1')
+    # Keep legacy userdata command lines unchanged unless the argument was explicit.
+    arguments = [item for item in arguments if item.split('=', 1)[0] != ROOT_PARTITION_ARG]
+    if native_root and (name != 'userdata' or explicit_partition):
+        arguments.append(f'{ROOT_PARTITION_ARG}={name}')
+    check_args(arguments)
+    for confirmation in spec.get('install', {}).get('confirm_args', []):
+        added = confirmation.split()
+        check_root_partition_arguments(name, added)
+        if not native_root and any(item.split('=', 1)[0] == ROOT_PARTITION_ARG for item in added):
+            raise Error(f'{ROOT_PARTITION_ARG} requires native-ufs-root=1')
+    return arguments
 
 
 def check_data_input(ctx, data):
@@ -142,11 +192,7 @@ def build(ctx, kernel=None):
     kernel = expand(kernel or getattr(args, 'kernel', None) or ctx.work / 'kernel/kernel.macho')
     if not kernel.is_file():
         raise Error(f'kernel not found: {kernel}; run "unixnu build kernel" or pass --kernel FILE')
-    extra = list(getattr(args, 'kernel_arg', None) or [])
-    # An extra NAME=VALUE replaces the board's argument of the same name. The extra arguments come first: a run's own switches
-    # (autoreset above all, which brings an unattended run back to fastboot) are the last to go if the line is ever cut short.
-    names = {item.split('=', 1)[0] for item in extra}
-    arguments = extra + [item for item in spec.get('kernel_args', []) if item.split('=', 1)[0] not in names]
+    arguments = kernel_arguments(ctx)
     line = check_args(arguments)
     log(f'kernel args: {line}')
     check_native_root(
@@ -292,6 +338,7 @@ def build(ctx, kernel=None):
     write_volume(stage, image, spec.get('volume', 'UNIXNU')[:11], size)
     data_report = {'kernel_sha256': sha256_file(kernel), 'payload_kernel_sha256': sha256_file(payloads / 'kernel.macho'),
                    'adt_sha256': sha256_file(payloads / 'kernel.macho.adt'), 'kernel_args': line,
+                   'root_storage': root_storage(ctx),
                    'trust_cache_sha256': sha256_file(trust) if trust else None, 'gpu_addon_sha256': sha256_file(addon) if addon else None,
                    'data_ramdisk_sha256': sha256_file(data) if data else None, 'skip_setup': bool(getattr(args, 'skip_setup', False)), 'panic_screen': bool(spec.get('panic_screen')),
                    'payload_sha256': sha256_file(image), 'payload_bytes': image.stat().st_size, 'hardware_tested': False}

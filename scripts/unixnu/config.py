@@ -39,11 +39,65 @@ BUILD_ENV = {'clang_bin': 'CLANG_BIN', 'kernel_sdk': 'UNIXNU_KERNEL_SDK', 'kerne
              'gpu_backend': 'UNIXNU_GPU_BACKEND'}
 
 
+ROOT_PARTITION_ARG = 'ufs-root-partition'
+
+
+def check_root_partition(value):
+    """GPT names shared with native UFS and logging: 31 ASCII bytes plus NUL."""
+    if not isinstance(value, str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,30}', value):
+        raise Error('root_partition must match [A-Za-z][A-Za-z0-9_-]{0,30} (1 to 31 ASCII characters)')
+    return value
+
+
+def check_root_partition_bytes(value):
+    if type(value) is not int or value <= 0 or value % 4096:
+        raise Error('root_partition_bytes must be a positive integer aligned to 4096 bytes')
+    return value
+
+
+def root_storage(ctx, require_capacity=False):
+    """Resolve the root target once; a dedicated partition never uses userdata geometry."""
+    name = getattr(ctx.args, 'root_partition', None)
+    name = check_root_partition('userdata' if name is None else name)
+    capacity = getattr(ctx.args, 'root_partition_bytes', None)
+    source = None
+    if capacity is not None:
+        capacity = check_root_partition_bytes(capacity)
+        source = 'build'
+    elif name != 'userdata':
+        raise Error(f'root partition {name} requires explicit root_partition_bytes (or --root-partition-bytes)')
+    else:
+        spec = ctx.board.get('userdata', {})
+        if 'first_lba' in spec and 'last_lba' in spec:
+            capacity = (spec['last_lba'] - spec['first_lba'] + 1) * spec.get('lba_bytes', 4096)
+            if type(capacity) is not int or capacity <= 0:
+                raise Error('[userdata] geometry must describe a positive byte capacity')
+            source = 'board.userdata'
+        elif require_capacity:
+            raise Error('userdata capacity requires [userdata] first_lba and last_lba or root_partition_bytes')
+    return {'root_partition': name, 'root_partition_bytes': capacity, 'capacity_source': source}
+
+
+def check_root_partition_arguments(name, arguments):
+    """Do not let ordinary argument precedence silently change the storage target."""
+    for argument in arguments:
+        key, separator, value = argument.partition('=')
+        if key != ROOT_PARTITION_ARG:
+            continue
+        if not separator:
+            raise Error(f'{ROOT_PARTITION_ARG} requires a partition name')
+        check_root_partition(value)
+        if value != name:
+            raise Error(f'{argument} conflicts with root_partition={name}')
+
+
 def load_build_options(args):
     """Apply local build inputs below explicit flags and environment variables."""
     explicit = getattr(args, 'config', None)
     path = expand(explicit) if explicit else ROOT / 'unixnu.local.toml'
     args.build_config = None
+    # Keep shadowed local arguments for the storage-target consistency check.
+    args.root_partition_args = []
     if not explicit and not path.is_file():
         args.target = args.target or 'DEBUG'
         return
@@ -51,18 +105,23 @@ def load_build_options(args):
     if set(document) - {'build'} or not isinstance(document.get('build'), dict):
         raise Error(f'{path}: expected a [build] table')
     options = document['build']
-    allowed = BUILD_PATHS | {'ipsw', 'unique_chip_id', 'jobs', 'target', 'kernel_args', 'boot_menu_theme', 'gpu_backend'}
+    allowed = BUILD_PATHS | {'ipsw', 'unique_chip_id', 'jobs', 'target', 'kernel_args', 'boot_menu_theme', 'gpu_backend', 'root_partition', 'root_partition_bytes'}
     for key, value in options.items():
         if key not in allowed:
             raise Error(f'{path}: unknown build option {key}')
         if key == 'kernel_args':
             if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
                 raise Error(f'{path}: kernel_args must be an array of strings')
+            args.root_partition_args = [item for item in value if item.split('=', 1)[0] == ROOT_PARTITION_ARG]
             extra = getattr(args, 'kernel_arg', None) or []
             names = {item.split('=', 1)[0] for item in extra}
             args.kernel_arg = [item for item in value if item.split('=', 1)[0] not in names] + extra
             continue
-        if key == 'jobs':
+        if key == 'root_partition_bytes':
+            check_root_partition_bytes(value)
+        elif key == 'root_partition':
+            check_root_partition(value)
+        elif key == 'jobs':
             if type(value) is not int or value < 1:
                 raise Error(f'{path}: jobs must be a positive integer')
         elif not isinstance(value, str) or not value:
@@ -173,6 +232,9 @@ class Context:
         if self.schema_version == 2:
             from . import profiles
             self.board = profiles.load(self, allow_fetch=args.command in ('fetch', 'tree', 'build', 'defconfig', 'release'))
+        self.root_storage = root_storage(self)
+        check_root_partition_arguments(self.root_storage['root_partition'],
+                                       [*args.root_partition_args, *(getattr(args, 'kernel_arg', None) or [])])
         self.name = self.board.get('board', {}).get('name')
         if not self.name:
             raise Error('board.toml needs [board] name')

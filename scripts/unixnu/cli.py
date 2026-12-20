@@ -46,6 +46,8 @@ def common():
                    help='Metal GPU backend for runtime addon builds: native (NativeMetal, macOS 27 default) or m2v (deprecated metal2vulkan + Turnip); or UNIXNU_GPU_BACKEND')
     p.add_argument('--unique-chip-id', metavar='HEX', help='platform seed for the device tree; or UNIXNU_UNIQUE_CHIP_ID')
     p.add_argument('--ipsw', metavar='PATH_OR_URL', help='the target IPSW: a local file or an https URL (default: url of board.toml [ipsw]); or UNIXNU_IPSW')
+    p.add_argument('--root-partition', metavar='NAME', help='root-image GPT target (default: userdata); 1 to 31 ASCII characters, starting with a letter')
+    p.add_argument('--root-partition-bytes', type=int, metavar='BYTES', help='positive 4096-byte-aligned target capacity; required for a root target other than userdata')
     p.add_argument('--dry-run', action='store_true', help='userdata: check sizes and pins, write nothing')
     p.add_argument('--object', action='append', default=[], metavar='NAME=FILE[:OFFSET]',
                    help='userdata: add a data object the kernel reads itself (policy table, firmware), '
@@ -278,7 +280,7 @@ def cmd_status(ctx):
     if ctx.args.json:
         print(json.dumps({'schema_version': ctx.schema_version, 'device': str(ctx.device), 'name': ctx.name,
                           'output': str(ctx.work), 'configuration': ctx.config_name,
-                          'build_config': ctx.args.build_config,
+                          'build_config': ctx.args.build_config, 'root_storage': ctx.root_storage,
                           'config_path': str(ctx.config_path), 'configured': ctx.config_path.is_file(),
                           'profiles': {key: str(value) for key, value in ctx.profile_roots.items()},
                           'configuration_sources': [str(path) for path in ctx.profile_files],
