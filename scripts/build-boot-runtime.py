@@ -43,7 +43,7 @@ def os_mount(image, work):
         if entry.get('writeable', True):
             raise SystemExit('The IPSW OS image is already attached writable; require an unchanged read-only input')
         mounts = [Path(item['mount-point']) for item in entry.get('system-entities', [])
-                  if item.get('mount-point') and (Path(item['mount-point']) / 'sbin/launchd').is_file()]
+                  if item.get('mount-point') and Path(item['mount-point']).is_dir()]
         if len(mounts) == 1:
             yield mounts[0]
             return
