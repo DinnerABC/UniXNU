@@ -2680,7 +2680,15 @@ int main(int argc, const char *argv[]) {
                                 ? state[@"LastRestoredSessionKey"]
                                 : @"";
         bool sameSession = (lastKey.length > 0) && [sessionKey isEqualToString:lastKey];
-        bool shouldRestore = forceRestore || !sameSession;
+        // TALBlockSavingAndLaunch is managed by us. Only the logout preference
+        // represents the user's choice in the restart/logout dialog.
+        Boolean hasChoice = false;
+        Boolean reopen = true;
+        if (manageTal) {
+            reopen = CFPreferencesGetAppBooleanValue(CFSTR("TALLogoutSavesState"),
+                                                     CFSTR("com.apple.loginwindow"), &hasChoice);
+        }
+        bool shouldRestore = sr_should_restore(forceRestore, sameSession, hasChoice, reopen);
 
         sr_logf(&lg, "START pid=%d session=%s mode=%s should_restore=%d force=%d saved_mru=%zu",
                 getpid(), [sessionKey UTF8String], sr_routing_mode_name(cfg.routing_mode),
@@ -2751,6 +2759,9 @@ int main(int argc, const char *argv[]) {
                         sr_logf(lgPtr, "RESTORE_COMPLETE %s", [summary UTF8String]);
                         [observer mergeTelemetryFromMru:&workingMru];
                     }
+                } else if (!sameSession) {
+                    sr_save_state(paths.statePath, bootUUID, sessionKey, @"logout_opt_out", managedTalFlag);
+                    sr_logf(lgPtr, "SKIP_RESTORE reason=logout_opt_out");
                 } else {
                     sr_logf(lgPtr, "SKIP_RESTORE reason=already_restored_this_session");
                 }

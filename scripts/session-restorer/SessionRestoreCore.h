@@ -73,6 +73,11 @@ typedef struct SrConfig {
     bool trackpad_gesture_self_heal;
 } SrConfig;
 
+// An explicit manual restore can override the user's loginwindow choice.
+static inline bool sr_should_restore(bool force, bool same_session, bool has_choice, bool reopen) {
+    return force || (!same_session && (!has_choice || reopen));
+}
+
 static inline SrConfig sr_config_default(void) {
     SrConfig cfg;
     cfg.max_apps = 6u;

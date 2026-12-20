@@ -466,6 +466,11 @@ static void test_lightweight_first_dynamic_routing(void) {
 }
 
 int main(void) {
+    CHECK(!sr_should_restore(false, false, true, false));
+    CHECK(sr_should_restore(false, false, true, true));
+    CHECK(sr_should_restore(false, false, false, false));
+    CHECK(!sr_should_restore(false, true, true, true));
+    CHECK(sr_should_restore(true, true, true, false));
     test_default_config_and_sanitize();
     test_mem_pressure_bitmask_mapping();
     test_window_classifiers();
