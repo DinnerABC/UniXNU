@@ -307,3 +307,19 @@ that fails.
 profile of the board. A board that serves several profiles keeps one record:
 write the macOS configuration, findings and evidence into the same areas and
 name the profile and build in each entry. See [porting records](/porting/records).
+
+### Optional fingerprint runtime
+
+A device with a managed fingerprint driver may opt in to `payload.runtime.fingerprint` in its macOS override. Provide the device builders `scripts/build-fingerprint-app.py OUTPUT` and `scripts/stage-fingerprint-firmware.py OUTPUT`. The runtime calls both, so omit the duplicate fingerprint firmware entry from `firmware_tools` when selected. The application builder must produce the launch daemon property list and signed runtime files from source. Keep device firmware, private owner files and templates out of the repository. The sheng adapter takes the independent source checkout from `SHENG_FINGERPRINT_SOURCE` and verifies its ABI against the driver.
+
+### Personal sheng charging policy
+
+Compare charge_cap_pct in kern.unixnu_cpufreq with kern.unixnu_charger_diag. Under the chg4 fallback policy during normal screen-on charging, levels 3–6, 7, 8 and 9 or higher cap the middle and prime clusters at 92%, 85%, 80% and 75% of their non-turbo maxima. Zero means no additional cap. Samples expire after six seconds. Charging speed remains unverified.
+
+The personal chg2 build adds scene and launches to kern.unixnu_cpufreq. Scene 0 is ordinary load, 1 input, 2 repeated input with frame submissions and 3 a 600 ms application launch hint. A launch requires an app bundle executable within two seconds of input. This does not force thread placement. Thermal limits still apply.
+
+Personal chg3 recognizes focal Helper (Renderer) main threads. During busy frames they can prefer idle Prime. Input windows give them UI priority below leased renderers. Recent foreground Douyin activity keeps the normal charging tables while the screen is on.  Disable the scheduling hint with edge-front-main=0.
+
+Personal chg5 relaxes only the additional charging ceiling for healthy samples. Input and launch bursts last at most 600 ms per 1200 ms window. Passive frames cannot start a burst. For tiers 3–6, 7–8, 9–11, 12–13 and 14–15 the steady ceilings are 95%, 90%, 85%, 80% and 75%. A burst adds five percentage points. At full charge the extra ceiling is inactive.
+
+Personal chg4 caps the charger contribution at Heavy for qualified normal screen-on samples younger than six seconds. CPU, GPU, battery and board trips, charging limits and critical sleep stay independent. Charger flags bit 5 marks sample qualification.

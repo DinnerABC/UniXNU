@@ -27,6 +27,10 @@
 - **页表配置**：默认采用 **16 KiB CPU + 4 KiB GPU** 混合页表（`CONFIG_XNU_ARM64_16K_PAGES=y`，`sheng` 默认），同时保留可选 **4 KiB CPU** 编译选项（`CONFIG_XNU_ARM64_16K_PAGES=n`）。
 - **文档**：[unixnu.com/zh/](https://unixnu.com/zh/)（[设备移植](https://unixnu.com/zh/porting/)、[构建与启动](https://unixnu.com/zh/building)）。
 
+## DinnerABC · 小米平板 6S Pro 特调版
+
+本分支配套 [sheng 设备仓与特调说明](https://github.com/DinnerABC/UniXNU-sheng/blob/personal/sheng-macos/README.zh-CN.md)。已安装的 macOS 27.3 使用独立的 `unixnu` 根分区。构建工具将分区标识和容量写入启动菜单，复用匹配的只读 IPSW 挂载，并遵循登录窗口的重新打开应用选项。安装策略、密钥和 Data 种子仅保留在本地。chg5 的调度和充电限制见[移植说明](docs/zh/porting/macos.md)。
+
 ## 核心仓库
 
 | 仓库 | 内容 |

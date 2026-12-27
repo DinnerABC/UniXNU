@@ -25,6 +25,10 @@ Run iOS and macOS on non-Apple ARM64 hardware through UEFI. UniXNU provides the 
 - **Page tables**: Hybrid **16 KiB CPU + 4 KiB GPU** (`CONFIG_XNU_ARM64_16K_PAGES=y`, default for `sheng`), with optional **4 KiB CPU** support (`CONFIG_XNU_ARM64_16K_PAGES=n`).
 - **Documentation**: [unixnu.com](https://unixnu.com) ([Port a device](https://unixnu.com/porting/), [Build and boot](https://unixnu.com/building)).
 
+## DinnerABC · sheng macOS 27.3
+
+This branch pairs with the [Pad 6S Pro device tree and tuning notes](https://github.com/DinnerABC/UniXNU-sheng/tree/personal/sheng-macos). The installed system uses a dedicated `unixnu` root partition. The tools carry its identity and capacity into the boot menu, reuse matching read-only IPSW mounts and respect the login window's reopen choice. Keep installation policies, keys and Data seed local. See the [charging policy](docs/porting/macos.md#personal-sheng-charging-policy) for the CPU limits used in chg5.
+
 ## Key Repositories
 
 | Repository | Contents |
