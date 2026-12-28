@@ -315,6 +315,11 @@
     "title_zh": "gauguin"
   },
   {
+    "name": "models/gem",
+    "title": "gem",
+    "title_zh": "gem"
+  },
+  {
     "name": "models/ginkgo",
     "title": "ginkgo",
     "title_zh": "ginkgo"
@@ -438,6 +443,11 @@
     "name": "models/j716f",
     "title": "j716f",
     "title_zh": "j716f"
+  },
+  {
+    "name": "models/jinghu",
+    "title": "jinghu",
+    "title_zh": "jinghu"
   },
   {
     "name": "models/jln",
@@ -963,6 +973,11 @@
     "name": "models/tb375fc",
     "title": "tb375fc",
     "title_zh": "tb375fc"
+  },
+  {
+    "name": "models/tb376fc",
+    "title": "tb376fc",
+    "title_zh": "tb376fc"
   },
   {
     "name": "models/tb710fu",
