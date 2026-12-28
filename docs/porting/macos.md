@@ -308,6 +308,10 @@ profile of the board. A board that serves several profiles keeps one record:
 write the macOS configuration, findings and evidence into the same areas and
 name the profile and build in each entry. See [porting records](/porting/records).
 
+### Personal sheng Metal 4 frontend
+
+The personal/sheng-macos branch pins [DinnerABC/NativeMetal](https://github.com/DinnerABC/NativeMetal/tree/personal/sheng-macos). After merging upstream, reconcile the driver on its personal branch first. Publish that commit before updating the Core gitlink and the NativeMetal entry in components.toml. Run `python3 scripts/check-sheng-metal4.py` with Python 3.11 or newer and update the device companion pins. The frontend implements a subset of Metal 4. A selector alone does not establish support.
+
 ### Personal sheng fingerprint support
 
 The installed sheng profile follows the upstream fingerprint runtime. The addon provides sheng-biometricd at libexec/biometrickitd with the stock FPC and KeyMint firmware. Fingerprint unlock awaits device validation.

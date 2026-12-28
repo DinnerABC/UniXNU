@@ -289,6 +289,10 @@ python3 ../UniXNU-sheng/scripts/restore-macos-images.py /path/to/userdata.sparse
 服务多个 profile 的板子只保留一份记录：把 macOS 的配置、发现和证据写入相同的范围，
 并在每一项中写明 profile 和构建号。见[移植记录](/zh/porting/records)。
 
+### sheng 个人版 Metal 4 前端
+
+personal/sheng-macos 锁定 [DinnerABC/NativeMetal](https://github.com/DinnerABC/NativeMetal/tree/personal/sheng-macos)。同步时先在模块个人分支合入并测试上游变更，发布模块提交后再更新 Core 的 gitlink 和 components.toml。用 Python 3.11 或更高版本运行 `python3 scripts/check-sheng-metal4.py`，同步更新设备仓的配套提交。当前实现只覆盖部分 Metal 4 接口，不能仅凭方法名判断功能可用。
+
 ### sheng 个人版指纹
 
 个人版沿用上游指纹运行时。addon 在 libexec/biometrickitd 提供 sheng-biometricd，并包含原厂 FPC 与 KeyMint 固件。指纹解锁待实机验证。
