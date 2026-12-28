@@ -291,7 +291,7 @@ python3 ../UniXNU-sheng/scripts/restore-macos-images.py /path/to/userdata.sparse
 
 ### sheng 个人版指纹
 
-启用 `payload.runtime.fingerprint` 后，仅通过设备的 `stage-fingerprint-firmware.py` 加入原厂指纹与 KeyMint 固件。保留苹果原厂 `biometrickitd`，通过内核 AppleBiometricServices 对接。不打包独立指纹 App、PAM 或替代守护进程。锁屏解锁仍待实机验收。
+个人版沿用上游指纹运行时。addon 在 libexec/biometrickitd 提供 sheng-biometricd，并包含原厂 FPC 与 KeyMint 固件。指纹解锁待实机验证。
 
 ### sheng 自用版充电调频
 

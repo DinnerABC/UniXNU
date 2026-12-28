@@ -468,15 +468,29 @@ def airplay_sw_encoder_prefs():
 
 
 def build_fingerprint_runtime(request, addon, work, out):
-    """Stage device fingerprint TA firmware into the owner addon for pure-kernel AppleBiometricServices."""
+    """Build the selected device fingerprint service into the owner addon; no target installer."""
     if request.get('target') != 'macos27' or addon is None:
         raise ValueError('fingerprint service requires a macOS runtime addon')
+    fingerprint = work / 'fingerprint'
+    builder = Path(request['device']) / 'scripts/build-fingerprint-app.py'
+    if not builder.is_file():
+        raise ValueError('selected device has no fingerprint runtime builder')
     firmware = work / 'fingerprint-firmware'
     run(sys.executable, Path(request['device']) / 'scripts/stage-fingerprint-firmware.py', firmware)
-    # Pure-kernel native AppleBiometricServices mode: keep 100% stock Apple
-    # /usr/libexec/biometrickitd (do not union-mount sheng-biometricd over /usr/libexec).
+    run(sys.executable, builder, fingerprint)
+    # sheng Touch ID only: keep the BiometricKit daemon and its /usr/libexec
+    # union-mount copy plus the FPC TA firmware. The legacy Finger ID/Xiaomi
+    # Fingerprint app, helper, PAM/SecurityAgent plugins and the
+    # org.unixnu.sheng-fingerprint LaunchDaemon bootstrap stay out of boot.
+    touchid = work / 'fingerprint-touchid'
+    touchid.mkdir()
+    shutil.copy2(fingerprint / 'sheng-biometricd', touchid / 'sheng-biometricd')
+    libexec = work / 'fingerprint-libexec'
+    libexec.mkdir()
+    shutil.copy2(fingerprint / 'sheng-biometricd', libexec / 'biometrickitd')
     candidate = work / 'fingerprint-addon.bin'
-    script('addon-add-dir.py', addon, candidate, 'firmware', firmware / 'firmware')
+    script('addon-add-dir.py', addon, candidate, 'fingerprint', touchid,
+           'libexec', libexec, 'firmware', firmware / 'firmware')
     addon = out / 'fingerprint-addon.bin'
     candidate.replace(addon)
     return addon

@@ -310,7 +310,7 @@ name the profile and build in each entry. See [porting records](/porting/records
 
 ### Personal sheng fingerprint support
 
-With `payload.runtime.fingerprint` enabled, this branch calls only `stage-fingerprint-firmware.py` for the stock fingerprint and KeyMint firmware. The kernel exposes AppleBiometricServices to the original Apple `biometrickitd`. The image excludes the standalone app, PAM and replacement daemon. Lock screen unlock still needs device validation.
+The installed sheng profile follows the upstream fingerprint runtime. The addon provides sheng-biometricd at libexec/biometrickitd with the stock FPC and KeyMint firmware. Fingerprint unlock awaits device validation.
 
 ### Personal sheng charging policy
 
