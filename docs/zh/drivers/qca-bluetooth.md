@@ -2,7 +2,7 @@
 
 适用于 XNU 的 Qualcomm WCN7850 蓝牙驱动。通过 Qualcomm GENI UART 执行 Linux `btqca.c` 初始化流程，并经由 `UART.SK` 将 H4 帧桥接到 Apple 原生 `bluetoothd` 协议栈。
 
-在 sheng 上，控制器启动会清空此前注册的配置。启用手写笔时，每次 `qbt_boot` 成功后都要重新注册广播配置和磁吸地址回调。
+在 sheng 上，控制器启动会清空此前注册的配置。启用手写笔时，每次 `qbt_boot` 成功后都要重新注册广播配置和磁吸地址回调。 个人版只为已匹配的笔处理限定范围内的低延迟连接参数请求。通过 `stylus_param_accepts` 观察次数，延迟效果待实测。
 
 | 项目 | 说明 |
 | --- | --- |

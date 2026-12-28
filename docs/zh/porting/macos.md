@@ -289,18 +289,18 @@ python3 ../UniXNU-sheng/scripts/restore-macos-images.py /path/to/userdata.sparse
 服务多个 profile 的板子只保留一份记录：把 macOS 的配置、发现和证据写入相同的范围，
 并在每一项中写明 profile 和构建号。见[移植记录](/zh/porting/records)。
 
-### 可选指纹运行时
+### sheng 个人版指纹
 
-具备指纹会话驱动的设备可在 macOS 覆写配置中选用 `payload.runtime.fingerprint`。设备仓需提供 `scripts/build-fingerprint-app.py OUTPUT` 与 `scripts/stage-fingerprint-firmware.py OUTPUT`。运行时会调用二者，启用后从 `firmware_tools` 移除重复的指纹固件项。应用构建器从源码生成签名运行文件与启动服务配置。固件、所有者私有文件和模板不得入库。sheng 适配器通过 `SHENG_FINGERPRINT_SOURCE` 指定独立源码仓，并校验用户态 ABI 是否与驱动一致。
+启用 `payload.runtime.fingerprint` 后，仅通过设备的 `stage-fingerprint-firmware.py` 加入原厂指纹与 KeyMint 固件。保留苹果原厂 `biometrickitd`，通过内核 AppleBiometricServices 对接。不打包独立指纹 App、PAM 或替代守护进程。锁屏解锁仍待实机验收。
 
 ### sheng 自用版充电调频
 
-对照读取 kern.unixnu_cpufreq 的 charge_cap_pct 与 kern.unixnu_charger_diag。沿用 chg4 回退策略的普通亮屏充电场景中，3–6、7、8、9 及以上档分别将中核和超大核限制在各自非睿频上限的 92%、85%、80%、75%。零表示没有额外限频。样本达到 6 秒即失效。充电提速幅度待实测。
+对照读取 kern.unixnu_cpufreq 的 charge_cap_pct 与 kern.unixnu_charger_diag。普通亮屏充电时，3–6、7、8、9 及以上档分别将中核和超大核限制在各自非睿频上限的 92%、85%、80%、75%。零表示没有额外限频。样本达到 6 秒即失效。充电提速幅度待实测。
 
 自用 chg2 在 kern.unixnu_cpufreq 中增加 scene 和 launches。0 表示普通负载，1 表示输入，2 表示连续输入伴随渲染，3 表示 600 毫秒应用启动窗口。输入后两秒内执行应用包程序才会触发启动提示，保留温控上限，不强制绑定线程。
 
 自用 chg3 识别前台应用组的 Helper (Renderer) 主线程。繁忙帧可优先空闲超大核，输入期间增加界面调度偏好，保留 GPU 提交线程优先权。抖音前台活动期间亮屏沿用普通充电温控表。  edge-front-main=0 关闭新增调度偏好。
 
-自用 chg5 仅对合格样本分档放宽充电附加限频。输入和启动可在每个 1200 毫秒窗口的前 600 毫秒内短时放宽，单独提交画面不会触发。充电 3–6、7–8、9–11、12–13 和 14–15 档的常态上限分别为 95%、90%、85%、80% 和 75%，短时额外增加 5 个百分点。满电时该项上限退出。
+自用 chg5 仅对合格样本分档放宽充电附加限频。输入和启动可在每个 1200 毫秒窗口的前 600 毫秒内短时放宽，单独提交画面不会触发。
 
 自用 chg4 在亮屏普通模式下对有效期内的合格样本，将充电档位对系统热压力的贡献限制到 2 级。采样超过 6 秒、过热或传感器缺失时恢复保守路径。保留各温度源保护及充电限制。充电温控标记位 5 记录样本是否合格。

@@ -2,7 +2,7 @@
 
 Qualcomm WCN7850 Bluetooth driver for XNU. Runs the Linux `btqca.c` controller startup sequence over a Qualcomm GENI UART and bridges H4 frames to Apple's native `bluetoothd` stack through `UART.SK`.
 
-On sheng, each successful `qbt_boot` must be followed by registration of the enabled stylus advertising profile and dock callback. Controller startup clears earlier registrations.
+On sheng, each successful `qbt_boot` must be followed by registration of the enabled stylus advertising profile and dock callback. Controller startup clears earlier registrations. The personal branch handles bounded low-latency connection requests only for the matched stylus. Check `stylus_param_accepts` for accepted requests. Actual latency still needs device verification.
 
 | Field | Value |
 | --- | --- |
