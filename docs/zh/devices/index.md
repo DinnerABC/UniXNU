@@ -102,7 +102,7 @@ fastboot flash boot_a boot-8gb.img
 | [一加 15T](/zh/devices/models/fairlady) | fairlady | SM8850 | 1 |
 | [一加 6T](/zh/devices/models/fajita) | fajita | SDM845 | 2 |
 | [LG V50 ThinQ \(LM-V500, flashlm\)](/zh/devices/models/flashlm) | flashlm | SM8150 | 1 |
-| [小米 13](/zh/devices/models/fuxi) | fuxi | SM8550 | 22 |
+| [小米 13](/zh/devices/models/fuxi) | fuxi | SM8550 | 23 |
 | [Gree G0245D \(格力手机 / 色界\)](/zh/devices/models/g0245d) | g0245d | msm8996 | 2 |
 | [Gree G0345D \(格力手机 G3\)](/zh/devices/models/g0345d) | g0345d | msm8996 | 1 |
 | [Preliminary garnet bring-up; not bootable](/zh/devices/models/garnet) | garnet | SM7435 | 1 |
@@ -128,6 +128,7 @@ fastboot flash boot_a boot-8gb.img
 | [小米 14](/zh/devices/models/houji) | houji | SM8650 | 5 |
 | [一加 Ace 5 Pro](/zh/devices/models/hummer) | hummer | SM8750 | 2 |
 | [OnePlus Pad 3 Pro \(OPD2513 / OP6547L1, SM8850P, 12 GB RAM, 256 GB SAMSUNG UFS, 3392x2400\) \[12GB+256GB adaptation\]](/zh/devices/models/iceland) | iceland | SM8850P | 3 |
+| [OnePlus 15 \(Infiniti, SM8850 / Canoe\) — hardware source preview](/zh/devices/models/infiniti) | infiniti | SM8850 | 1 |
 | [OnePlus 8 \(instantnoodle / IN2010, SM8250 kona, Adreno 650, QCA6390 Wi-Fi/BT, 1080x2400 panel, A/B slots\): UniXNU with the self-built Kebab kernel patch stack o](/zh/devices/models/instantnoodle) | instantnoodle | SM8250 | 1 |
 | [一加 8 Pro](/zh/devices/models/instantnoodlep) | instantnoodlep | SM8250 | 3 |
 | [小米 13 Ultra](/zh/devices/models/ishtar) | ishtar | SM8550 | 3 |
@@ -170,7 +171,7 @@ fastboot flash boot_a boot-8gb.img
 | [MOTO Edge S \(XT2125-4\) / SM8250-AC UniXNU bring-up](/zh/devices/models/nio) | nio | SM8250 | 1 |
 | [小米 13 Pro](/zh/devices/models/nuwa) | nuwa | SM8550 | 6 |
 | [中兴努比亚 Z60 Ultra](/zh/devices/models/nx721j) | nx721j | Pineapple | 1 |
-| [努比亚红魔 8 Pro / 8 Pro+](/zh/devices/models/nx729j) | nx729j | SM8550 | 1 |
+| [努比亚红魔 8 Pro / 8 Pro+](/zh/devices/models/nx729j) | nx729j | SM8550 | 2 |
 | [nubia RedMagic 9 Pro / 9 Pro+ / 9S Pro / 9S Pro+ \(NX769J\)](/zh/devices/models/nx769j) | nx769j | SM8650 | 3 |
 | [Xiaomi Mi MIX 4 \(odin, Snapdragon 888+ / SM8350\)](/zh/devices/models/odin) | odin | SM8350 | 3 |
 | [AYN Odin 3 \(Dragonwing Q8, SM8750\), 16 GiB](/zh/devices/models/odin3) | odin3 | SM8750 | 1 |
@@ -179,10 +180,11 @@ fastboot flash boot_a boot-8gb.img
 | [Redmi Turbo 4 Pro](/zh/devices/models/onyx) | onyx | SM8735 | 2 |
 | [OnePlus Pad Pro OPD2404 / OP5D77L1, native 16 KiB macOS port](/zh/devices/models/opd2404) | opd2404 | SM8650 | 3 |
 | [OPPO Pad 5 Pro \(OPD2511, OP6546L1, canoe\): UniXNU bring-up](/zh/devices/models/opd2511) | opd2511 | SM8850P | 1 |
+| [OPPO Pad 5 Pro \(OPD2512, SM8850P, 16 GB RAM baseline, 3392x2400\)](/zh/devices/models/opd2512) | opd2512 | SM8850P | 1 |
 | [OPPO Pad mini 5G \(OPD2515, SM8845P / Alor\)](/zh/devices/models/opd2515) | opd2515 | SM8845 | 3 |
 | [Orange Pi 5 Plus \(RK3588, 8 GB, SD only, HDMI only\)](/zh/devices/models/opi5plus) | opi5plus | RK3588 | 1 |
 | [Orange Pi 5 \(Rockchip RK3588S\)](/zh/devices/models/orangepi5) | orangepi5 | RK3588 | 1 |
-| [小米 17 Pro](/zh/devices/models/pandora) | pandora | SM8850 | 1 |
+| [小米 17 Pro](/zh/devices/models/pandora) | pandora | SM8850 | 2 |
 | [Google Pixel 7 \(Tensor G2\)](/zh/devices/models/panther) | panther | gs201 | 1 |
 | [OPPO Reno Ace \(PCLM10 / Project 19081, Snapdragon 855+ SM8150-AC\)](/zh/devices/models/pclm10) | pclm10 | SM8150 | 1 |
 | [vivo iQOO Neo 855 \(V1936A, PD1936\), SM8150 v2, 1080x2340 AMOLED @62Hz, UFS 3.x](/zh/devices/models/pd1936) | pd1936 | SM8150 | 1 |
@@ -191,7 +193,7 @@ fastboot flash boot_a boot-8gb.img
 | [Sony Xperia 1 II](/zh/devices/models/pdx203) | pdx203 | SM8250 | 2 |
 | [Sony XQ-DQ72 / PDX-234: Android-preserving UEFI candidate, menu/root deployment not yet qualified](/zh/devices/models/pdx234) | pdx234 | SM8550 | 1 |
 | [Motorola moto g53 5G \(XT2335, SM4350 holi\): iOS 26 without PAC](/zh/devices/models/penang) | penang | SM4350 | 1 |
-| [Redmi Turbo 3 / Poco F6](/zh/devices/models/peridot) | peridot | SM8635 | 5 |
+| [Redmi Turbo 3 / Poco F6](/zh/devices/models/peridot) | peridot | SM8635 | 6 |
 | [Xiaomi Mi MIX 3 Palace Museum Edition \(perseus\), SDM845, 10 GB RAM, 1080x2340](/zh/devices/models/perseus) | perseus | SDM845 | 1 |
 | [OnePlus Ace Pro \(PGP110/SM8475\): UniXNU bring-up](/zh/devices/models/pgp110) | pgp110 | SM8475 | 1 |
 | [OPPO Find X7 Ultra（PHY120）](/zh/devices/models/phy120) | phy120 | SM8650 | 1 |
@@ -208,7 +210,7 @@ fastboot flash boot_a boot-8gb.img
 | [Xiaomi 17 \(pudding, qcom,canoe, SM8850\)](/zh/devices/models/pudding) | pudding | SM8850 | 1 |
 | [Xiaomi Mi 9 Lite](/zh/devices/models/pyxis) | pyxis | SDM710 | 1 |
 | [Galaxy Z Fold3](/zh/devices/models/q2q) | q2q | SM8350 | 1 |
-| [QEMU virt](/zh/devices/models/qemu) | qemu | QEMU virt | 1 |
+| [QEMU virt](/zh/devices/models/qemu) | qemu | QEMU virt | 2 |
 | [OPPO R11](/zh/devices/models/r11) | r11 | SDM660 | 2 |
 | [Samsung Galaxy S20 FE](/zh/devices/models/r8q) | r8q | SM8250 | 1 |
 | [Redmi K20 Pro / Mi 9T Pro](/zh/devices/models/raphael) | raphael | SM8150 | 7 |
@@ -222,7 +224,7 @@ fastboot flash boot_a boot-8gb.img
 | [小米 MIX Flip](/zh/devices/models/ruyi) | ruyi | SM8650 | 4 |
 | [小米 6](/zh/devices/models/sagit) | sagit | MSM8998 | 3 |
 | [OnePlus 11 5G CPH2451](/zh/devices/models/salami) | salami | SM8550 | 1 |
-| [小米平板 6S Pro](/zh/devices/models/sheng) | sheng（社区） | SM8550 | 61 |
+| [小米平板 6S Pro](/zh/devices/models/sheng) | sheng（社区） | SM8550 | 62 |
 | [小米平板 6S Pro（macOS）](/zh/devices/models/sheng-macos) | sheng-macos | SM8550 | 1 |
 | [Xiaomi 14 Pro 23116PN5BC](/zh/devices/models/shennong) | shennong | SM8650 | 4 |
 | [小米 8 SE](/zh/devices/models/sirius) | sirius | SDM710 | 4 |
@@ -247,7 +249,7 @@ fastboot flash boot_a boot-8gb.img
 | [Motorola moto s30 pro](/zh/devices/models/tundra) | tundra | SM8350 | 1 |
 | [REDMI K Pad — single-core XNU early boot](/zh/devices/models/turner) | turner | MT6991 | 1 |
 | [一加 Ace 2 / 11R](/zh/devices/models/udon) | udon | SM8475 | 1 |
-| [小米平板 7 / POCO Pad X1](/zh/devices/models/uke) | uke | SM7675, SM8635 | 8 |
+| [小米平板 7 / POCO Pad X1](/zh/devices/models/uke) | uke | SM7675, SM8635 | 9 |
 | [小米 10](/zh/devices/models/umi) | umi | SM8250 | 5 |
 | [Xiaomi 12S Pro \(unicorn, SM8475\): UniXNU UEFI bring-up](/zh/devices/models/unicorn) | unicorn | SM8475 | 2 |
 | [Unisoc 设备](/zh/devices/models/unisoc) | unisoc | Unisoc | 1 |
@@ -259,7 +261,7 @@ fastboot flash boot_a boot-8gb.img
 | [Xiaomi Pad 7S Pro \(O81A, XRING O1\)](/zh/devices/models/violin) | violin | XRING O1 | 1 |
 | [Xiaomi Mi 6X \(2018\)](/zh/devices/models/wayne) | wayne | SDM660 | 2 |
 | [Xiaomi Redmi Note 5](/zh/devices/models/whyred) | whyred | SDM636 | 1 |
-| [Lenovo Legion Y700 Wuji \(TB324ZC, qcom,canoe, SM8850, 12 GiB\)](/zh/devices/models/wuji) | wuji | SM8850 | 1 |
+| [Lenovo Legion Y700 Wuji \(TB324ZC, qcom,canoe, SM8850, 12 GiB\)](/zh/devices/models/wuji) | wuji | SM8850 | 2 |
 | [Samsung Galaxy S20 5G \(SM-G981B\): experimental iOS 27 port \(iPhone 14 Pro identity\)](/zh/devices/models/x1s) | x1s | Exynos990 | 1 |
 | [OPPO Find X9](/zh/devices/models/x9) | x9 | MT6993 | 1 |
 | [Xiaomi 15 Ultra native arm64e kernel bring-up](/zh/devices/models/xuanyuan) | xuanyuan | SM8750 | 1 |
