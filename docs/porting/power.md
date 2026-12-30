@@ -315,6 +315,28 @@ Idle CPUs enter low-power PSCI idle states while awake; during deep sleep and st
 and restores the saved interrupt enables on wake. Board ticks feed the inherited
 firmware watchdog every 10 seconds while asleep.
 
+#### Runtime PSCI idle modes
+
+With the ArmCpu runtime-idle change, PSCI idle hooks and per-core counters are
+installed at boot when the platform idle hooks exist, GIC setup was not
+skipped, and the `/psci` device-tree conduit is valid. The initial mode is
+read from the `armcpu-psci-idle` boot argument (0-4, default 0 when absent).
+Mode 0 keeps plain WFI and takes the fast path: the idle notifier returns
+after one atomic mode read when diagnostics are off, and the platform idle
+hook returns before any GPU, display, panel or debugger query.
+
+The root-only runtime sysctl `kern.unixnu_psci_idle` reads or writes the mode
+after boot: 0 off (WFI only), 1 panel-off secondary-core suspend, 2 panel-off
+plus bright-screen adaptive idle, 3 single-E-core panel-off canary, and 4
+panel-off parked-mask suspend. Mode 2 requires two idle-exit residencies of at
+least 8 ms and is suppressed during active GPU render. Runtime entry still
+requires the firmware PSCI version and CPU_SUSPEND feature checks to succeed.
+In mode 0 no `CPU_SUSPEND` call is issued; enabling mode 2 starts streak
+accumulation after the switch. Before a debugger rendezvous sends an IPI, cores
+in a PSCI power-down are woken first. ArmCpu host checks cover mode suppression,
+modes 1-4, readiness gating, sticky counters and parked masks; the runtime
+mode implementation has not yet been device-validated in this experiment.
+
 Opening the lid or pressing the power key requests a full wake. The backlight
 returns after two presented frames, with a 1500 ms timeout; a display without
 frame counters uses a 600 ms delay. A touchpad report gap above 60 ms starts a
