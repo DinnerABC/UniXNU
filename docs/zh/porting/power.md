@@ -326,6 +326,24 @@ PSCI CPU_OFF 关闭，启动 CPU 等待开盖、电源键或 `platform-sleep-wak
 指定的期限。被拒绝的中断会被确认，唤醒后恢复保存的中断使能状态。睡眠期间，板级
 回调每 10 秒喂一次已接管的固件看门狗。
 
+#### PSCI 运行时空闲模式
+
+包含 ArmCpu 运行时空闲改动的构建中，只要平台空闲钩子存在、GIC 未跳过且
+`/psci` 设备树 conduit 有效，启动时就会安装 PSCI idle 钩子与逐核计数槽。
+初始模式读自 `armcpu-psci-idle` 启动参数（0–4，缺省为 0）。mode 0 保持普通
+WFI 并走快速路径：关闭诊断时 idle notifier 只做一次原子模式读后返回，
+platform idle 钩子在任何 GPU、显示、面板或 debugger 查询前就返回。
+
+root-only 运行时 sysctl `kern.unixnu_psci_idle` 可在启动后读取或写入模式：
+0 关闭（仅 WFI）、1 仅熄屏停次级核、2 熄屏加亮屏自适应空闲、3 单 E 核
+熄屏 canary、4 按 parked mask 熄屏停核。mode 2 需要连续两次至少 8 ms 的
+空闲退出驻留，并在活跃 GPU 渲染期间抑制进入。运行时进入仍要求固件
+PSCI 版本与 CPU_SUSPEND 特性检查成功。mode 0 不调用 `CPU_SUSPEND`；
+切到 mode 2 后从切换时开始重新累计驻留 streak。debugger rendezvous 发送
+IPI 前会先唤醒处于 PSCI power-down 的核。ArmCpu 主机检查覆盖模式抑制、
+模式 1–4、ready 门控、计数与 parked mask；该运行时模式实现尚未在本实验中
+完成实机验证。
+
 开盖或按电源键会请求完整唤醒。背光等待两帧显示后恢复，最长等待 1500 ms；没有帧计数时
 等待 600 ms。触摸板报告间隔超过 60 ms 时重新建立触点位置。合盖时释放屏幕触点，
 后续触摸报告在开盖后恢复。
