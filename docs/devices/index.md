@@ -58,7 +58,7 @@ For local builds and validation, see [Build and boot](/building), [porting steps
 | [Xiaomi Mi 10T / Mi 10T Pro / Redmi K30S Ultra \(apollo\), SM8250](/devices/models/apollo) | apollo | SM8250 | 2 |
 | [Lenovo Legion Y700 Gen 2 \(2023, TB320FC\)](/devices/models/asphalt) | asphalt | SM8475 | 1 |
 | [Nothing Phone \(3a\)](/devices/models/asteroids) | asteroids | SM7635 | 2 |
-| [OnePlus Ace 3 PJE110](/devices/models/aston) | aston | SM8550 | 2 |
+| [OnePlus Ace 3 PJE110](/devices/models/aston) | aston | SM8550 | 3 |
 | [XREAL Android XR Puck \(Aura\), Qualcomm SXR2330P](/devices/models/axrpuck) | axrpuck | niobe | 1 |
 | [Xiaomi MIX Fold 3](/devices/models/babylon) | babylon | SM8550 | 2 |
 | [Lenovo Legion Tab Y700 Gen 5 \(TB323FU / baldur, SM8850P\): iPadOS 27.0.1 bring-up merging y700g5-macos UEFI/storage with UniXNU-wuji iPadOS 27 support](/devices/models/baldur) | baldur | SM8850P | 1 |
@@ -80,6 +80,7 @@ For local builds and validation, see [Build and boot](/building), [porting steps
 | [Samsung Galaxy Note10 5G \(SM-N971N, d1x, Exynos 9825\), 12 GB / 256 GB](/devices/models/d1x) | d1x | exynos9825 | 1 |
 | [Samsung Galaxy Note10+ 5G \(SM-N9760\)](/devices/models/d2xq) | d2xq | SM8150 | 1 |
 | [Xiaomi 15](/devices/models/dada) | dada | SM8750 | 1 |
+| [Xiaomi 15 \(dada, SM8750\) iOS 27.0.1 arm64e bring-up](/devices/models/dada-ios27) | dada-ios27 | SM8750 | 1 |
 | [Redmi K80 Pro](/devices/models/dada2) | dada2 | SM8750 | 2 |
 | [Xiaomi Pad 5 Pro 12.4 \(dagu\), China-region Wi-Fi model 22081281AC, SM8250-AC, iPadOS 17.7.11 / arm64 target](/devices/models/dagu) | dagu | SM8250-AC | 3 |
 | [Redmi K80 Ultra](/devices/models/dali) | dali | MT6991 | 2 |
@@ -150,6 +151,7 @@ For local builds and validation, see [Build and boot](/building), [porting steps
 | [Microsoft Lumia 950](/devices/models/lumia950) | lumia950 | MSM8992 | 4 |
 | [Xiaomi Civi 5 Pro](/devices/models/luming) | luming | SM8735 | 2 |
 | [Meizu 20 Classic](/devices/models/m2381) | m2381 | SM8550 | 2 |
+| [Meizu 21 Note \(M468Q\): macOS 27.3 through UniXNU on a Mu-Silicium UEFI; Flyme stays on slot a](/devices/models/m2468) | m2468 | SM8550 | 1 |
 | [Meizu 22 \(M2582, SM8735 Tuna, Adreno 825\)](/devices/models/m2582) | m2582 | SM8735 | 1 |
 | [Xiaomi 18 Pro Max, offline hardware survey](/devices/models/madrid) | madrid | SM8975 | 1 |
 | [POCO X7 / Redmi Note 14 Pro 5G](/devices/models/malachite) | malachite | MT6878 | 1 |
@@ -179,8 +181,7 @@ For local builds and validation, see [Build and boot](/building), [porting steps
 | [OnePlus 13T](/devices/models/oneplus13t) | oneplus13t | SM8750 | 2 |
 | [Redmi Turbo 4 Pro](/devices/models/onyx) | onyx | SM8735 | 2 |
 | [OnePlus Pad Pro OPD2404 / OP5D77L1, native 16 KiB macOS port](/devices/models/opd2404) | opd2404 | SM8650 | 3 |
-| [OPPO Pad 5 Pro \(OPD2511, OP6546L1, canoe\): UniXNU bring-up](/devices/models/opd2511) | opd2511 | SM8850P | 1 |
-| [OPPO Pad 5 Pro \(OPD2512, SM8850P, 16 GB RAM baseline, 3392x2400\)](/devices/models/opd2512) | opd2512 | SM8850P | 1 |
+| [OPPO Pad 5 Pro \(OPD2511, OP6546L1, canoe\): UniXNU bring-up](/devices/models/opd2511) | opd2511 | SM8850P | 2 |
 | [OPPO Pad mini 5G \(OPD2515, SM8845P / Alor\)](/devices/models/opd2515) | opd2515 | SM8845 | 3 |
 | [Orange Pi 5 Plus \(RK3588, 8 GB, SD only, HDMI only\)](/devices/models/opi5plus) | opi5plus | RK3588 | 1 |
 | [Orange Pi 5 \(Rockchip RK3588S\)](/devices/models/orangepi5) | orangepi5 | RK3588 | 1 |
@@ -199,7 +200,7 @@ For local builds and validation, see [Build and boot](/building), [porting steps
 | [OPPO Find X7 Ultra \(PHY120\)](/devices/models/phy120) | phy120 | SM8650 | 1 |
 | [Xiaomi Pad 8 Pro](/devices/models/piano) | piano | SM8750 | 5 |
 | [Redmi K30 5G](/devices/models/picasso) | picasso | SM7250 | 9 |
-| [Xiaomi Pad 6](/devices/models/pipa) | pipa | SM8250 | 7 |
+| [Xiaomi Pad 6](/devices/models/pipa) | pipa | SM8250 | 8 |
 | [OnePlus Ace 3 \(PJE110\)](/devices/models/pje110) | pje110 |  | 1 |
 | [OPPO Reno11 5G \(PJH110, MediaTek MT6896 / Dimensity 8200\) UniXNU bring-up](/devices/models/pjh110) | pjh110 | MT6896 | 1 |
 | [HUAWEI MateBook E 2019 \(SDM850\)](/devices/models/planck) | planck | SDM845 | 1 |
@@ -236,7 +237,7 @@ For local builds and validation, see [Build and boot](/building), [porting steps
 | [Redmi Note 10 Pro](/devices/models/sweet) | sweet | SM7150 | 2 |
 | [Unisoc UMS512 / T610YP](/devices/models/t610yp) | t610yp | unisoc-ums512-sharkl5pro-t610yp | 1 |
 | [Lenovo Xiaoxin Pad 2022](/devices/models/tb128fu) | tb128fu | SM6225 | 2 |
-| [Lenovo Legion Y700 Gen 3 \(2025 / TB321FU / kirby\), SM8650P \(PineappleP v2\), Adreno 750v2 \(0x43051401\), 16GB RAM, 512GB UFS 4.0](/devices/models/tb321fu) | tb321fu | SM8650 | 5 |
+| [Lenovo Legion Y700 Gen 3 \(2025 / TB321FU / kirby\), SM8650P \(PineappleP v2\), Adreno 750v2 \(0x43051401\), 16GB RAM, 512GB UFS 4.0](/devices/models/tb321fu) | tb321fu | SM8650 | 6 |
 | [Lenovo Legion Tab Y700 Gen 4 \(TB322FC / elden, SM8750P\): clean-room macOS 27.3 bring-up](/devices/models/tb322fc) | tb322fc | SM8750P | 1 |
 | [Lenovo Xiaoxin Pad 12.1 \(2025\), Lenovo TB365FC \(board cava\_prc\_consumer\_wifi\)](/devices/models/tb365fc) | tb365fc | MT6835 | 1 |
 | [Lenovo Xiaoxin Pad Pro 12.7 \(2023\) / TB371FC](/devices/models/tb371fc) | tb371fc | SM8250 | 1 |
