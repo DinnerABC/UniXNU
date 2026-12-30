@@ -202,6 +202,7 @@ I/O. It works independently of `diag`, `gpu-trace` and `diag-export`.
 | `version=1`, `available`, `sequence` | Text format version, whether a sample exists, and sample counter. Before probe initialization, `available=0`; frequency and load fields are unavailable. |
 | `sample_ns`, `age_ns`, `interval_ns` | Sample time in converted Mach absolute nanoseconds, age at read, and governor load window length. A growing age with a fixed sequence indicates sampling has stopped. Check age even when `available=1`. |
 | `mode`, `busy_valid`, `touch_boost`, `frame_floor` | Configured mode, whether load was sampled, and active governor boost/floor flags. |
+| `gpu_busy_pm`, `render_framing`, `idle_render_gate` | GPU busy in per mille, whether sustained render work is active, and the idle gate switch used by the sheng macOS build. |
 | `d0`, `d1`, `d2` | EPSS domains: CPU0-2 A510/E; CPU3-6 A715/A710/P; CPU7 X3/P. These are three frequency domains; XNU groups these CPUs into two E/P scheduling classes. |
 | `mapped`, `enabled`, `ready` | MMIO mapping, sampled hardware enable state, and governor level-table readiness. Disabled or unmapped domains have no valid current state/vote. `ready=0` also applies to modes 1-3. |
 | `state_khz` | EPSS domain-state register converted to kHz. This hardware observation can fall during idle and is not a cycle-counter measurement or benchmark score. |
@@ -247,11 +248,20 @@ boosting falls back immediately to a normal level.
 The generic implementation starts disabled; the companion sheng macOS
 `BootWatchdogPolicy.c` enables it through built-in `cpufreq-boost=1`.
 An explicit `cpufreq-boost=0` disables it. `cpufreq-boost-max-c` defaults to
-85 degrees C and is clamped to 50..105; `cpufreq-boost-resume-c` defaults to
-seven degrees below that limit and must remain lower. The thermal latch
-reopens at or below the resume value. Without an explicit thermal setting,
-enabling turbo starts read-only temperature sampling; `thermal=0` prevents
-thermal readiness and therefore rejects turbo.
+95 degrees C and is clamped to 50..105; `cpufreq-boost-resume-c` defaults to
+three degrees below that limit (seven in the legacy thermal path) and must
+remain lower. The thermal latch reopens at or below the resume value. Without
+an explicit thermal setting, enabling turbo starts read-only temperature
+sampling; `thermal=0` prevents thermal readiness and therefore rejects turbo.
+
+The sheng macOS build defaults `cpufreq-idle-render-gate=1`. In this mode the
+bright-screen idle save, P-domain quiet floor, desktop d0 HID boost and L3
+idle target use actual render work (`render_framing`) instead of the raw GPU
+render lease. A lease without frames therefore no longer holds those levels
+high. Setting `cpufreq-idle-render-gate=0` restores the lease gate; the
+installed macOS XNU command line has no free room to append the argument within
+the 999-byte limit, so disabling it currently needs header room or a different
+built default.
 
 Text snapshots add `boost_enabled`, `boost_khz` and `boost_active`.
 `boost_active` describes the software vote, not a measured sustained clock.
@@ -261,8 +271,8 @@ The sc2 capture retained the enabled policy and detected turbo level. These
 observations qualify the request and protection path; they do not establish
 sustained 3.1872 GHz operation or a performance gain.
 
-Run the device `scripts/check-cpufreq-snapshot-host.py` for the ten production
-snapshot/governor scenarios and ABI v2 decoder cases. Keep device boot ID,
+Run the device `scripts/check-cpufreq-snapshot-host.py` for the current
+production snapshot/governor scenarios and ABI v2 decoder cases. Keep device boot ID,
 workload, software vote and hardware state together when qualifying turbo.
 
 ### PSCI idle, deep sleep and standby {#platform-sleep}

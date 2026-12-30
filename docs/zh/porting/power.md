@@ -236,6 +236,7 @@ while :; do sysctl -n kern.unixnu_cpufreq; sleep 0.25; done
 | `version=1`、`available`、`sequence` | 文本格式版本、是否已有样本、样本序号。探针初始化前 `available=0`，此时频率和负载字段不可用。 |
 | `sample_ns`、`age_ns`、`interval_ns` | 换算为纳秒的 Mach absolute 采样时间、读取时的样本年龄、governor 负载窗口长度。序号不变而年龄持续增加表示采样停止；`available=1` 时仍须检查年龄。 |
 | `mode`、`busy_valid`、`touch_boost`、`frame_floor` | 配置模式、是否已采负载、当前 governor 触摸 boost 和帧频率下限标志。 |
+| `gpu_busy_pm`、`render_framing`、`idle_render_gate` | GPU 忙碌千分比、当前是否处于持续渲染工作，以及 sheng macOS 使用的空闲门控开关。 |
 | `d0`、`d1`、`d2` | EPSS 调频域：CPU0-2 A510/E；CPU3-6 A715/A710/P；CPU7 X3/P。这是三个频率域；XNU 将这些核归入 E/P 两类调度组。 |
 | `mapped`、`enabled`、`ready` | MMIO 是否映射、采样时硬件是否使能、governor 档位表是否就绪。未使能或未映射域的当前状态和投票无效；模式 1-3 也为 `ready=0`。 |
 | `state_khz` | EPSS domain-state 寄存器换算的 kHz。空闲时可下降；这是硬件状态观测，不是周期计数器测频或性能分数。 |
@@ -273,10 +274,17 @@ Boost 期间触发限制会立即回落普通档位。
 
 通用实现初始关闭，配套 sheng macOS 的 BootWatchdogPolicy.c 通过
 内建 cpufreq-boost=1 开启；显式 cpufreq-boost=0 可关闭。
-cpufreq-boost-max-c 默认 85°C，限制在 50..105°C；
-cpufreq-boost-resume-c 默认低七度，并必须低于上限。降至回差阈值
-或以下才解除温度锁存。未显式选择 thermal 时，开启 turbo 会启用
+cpufreq-boost-max-c 默认 95°C，限制在 50..105°C；
+cpufreq-boost-resume-c 默认低三度（legacy 热路径低七度），并必须低于上限。
+降至回差阈值或以下才解除温度锁存。未显式选择 thermal 时，开启 turbo 会启用
 只读温度采样；显式 thermal=0 会令 turbo 因温控未就绪而被拒绝。
+
+sheng macOS 默认 cpufreq-idle-render-gate=1。此模式下亮屏空闲省电、
+P 域 quiet floor、桌面 d0 HID boost 与 L3 空闲目标改用实际渲染工作
+（render_framing）而不是原始 GPU 渲染租约；只有租约没有帧时不再保持这些
+高档位。设置 cpufreq-idle-render-gate=0 恢复租约门控；当前 macOS XNU
+命令行在 999 字节限制下已无空间追加该参数，关闭需释放命令行空间或修改
+构建默认值。
 
 文本快照新增 boost_enabled、boost_khz、boost_active。boost_active
 表示软件投票，不等于持续实测频率。保存的 cf2 / macOS 27.3 日志
@@ -284,7 +292,7 @@ cpufreq-boost-resume-c 默认低七度，并必须低于上限。降至回差阈
 2956800 kHz；sc2 确认策略启用并识别 turbo 档。这些证据证明请求和
 保护路径，不证明持续运行 3.1872 GHz 或性能收益。
 
-运行设备 scripts/check-cpufreq-snapshot-host.py 检查十种生产快照/
+运行设备 scripts/check-cpufreq-snapshot-host.py 检查当前生产快照/
 governor 场景和 ABI v2 解码。实机资格化应同时记录 boot ID、负载、
 软件投票与硬件状态。
 
