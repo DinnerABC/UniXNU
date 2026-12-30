@@ -282,9 +282,20 @@ cpufreq-boost-resume-c 默认低三度（legacy 热路径低七度），并必�
 sheng macOS 默认 cpufreq-idle-render-gate=1。此模式下亮屏空闲省电、
 P 域 quiet floor、桌面 d0 HID boost 与 L3 空闲目标改用实际渲染工作
 （render_framing）而不是原始 GPU 渲染租约；只有租约没有帧时不再保持这些
-高档位。设置 cpufreq-idle-render-gate=0 恢复租约门控；当前 macOS XNU
-命令行在 999 字节限制下已无空间追加该参数，关闭需释放命令行空间或修改
-构建默认值。
+高档位。root-only 运行时 sysctl `kern.unixnu_cpufreq_idle_render_gate`
+（默认 1）可在不追加启动参数的情况下切换同一门控：写 0 恢复原始租约门控，
+写 1 恢复按渲染工作门控。启动参数仍决定初始值；运行时开关绕开 XNU 命令行
+999 字节限制。
+
+`kern.unixnu_cpufreq_stats` 返回最近一个完成的 10 秒窗口：每域 changes、
+平均 vote、实际 state 的 mean/min/max（kHz）、平均 busy、throttle 与 ramp
+计数、每 CPU 平均 busy，以及已应用的推荐/停核掩码。`kern.unixnu_armcpu_stats`
+导出最多 20 行现有 ArmCpu 诊断，包括始终存在的 `[cpu wake]` 与 `[cpu psci]`
+行；逐核 idle/IPI 行需要 `diag=1`。这些只读 handler 只复制缓存计数，不做
+MMIO 或频率投票。包含这些改动的 sheng macOS 构建已启动并验证门控
+1→0→1 切换、10 秒统计和 ArmCpu 行。在 30 个亮屏空闲采样中全部
+`render_framing=0`；L3 有 7 个样本投 307.2MHz，d1 有 22 个样本投
+499.2MHz。该构建未启用 PSCI idle 钩子，因此 ArmCpu 的 PSCI 行报告 mode 0。
 
 文本快照新增 boost_enabled、boost_khz、boost_active。boost_active
 表示软件投票，不等于持续实测频率。保存的 cf2 / macOS 27.3 日志

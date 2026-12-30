@@ -258,10 +258,24 @@ The sheng macOS build defaults `cpufreq-idle-render-gate=1`. In this mode the
 bright-screen idle save, P-domain quiet floor, desktop d0 HID boost and L3
 idle target use actual render work (`render_framing`) instead of the raw GPU
 render lease. A lease without frames therefore no longer holds those levels
-high. Setting `cpufreq-idle-render-gate=0` restores the lease gate; the
-installed macOS XNU command line has no free room to append the argument within
-the 999-byte limit, so disabling it currently needs header room or a different
-built default.
+high. The root-only runtime sysctl `kern.unixnu_cpufreq_idle_render_gate`
+(default 1) changes the same gate without a boot argument: writing 0 restores
+the raw lease gate, and writing 1 restores render-work gating. The boot
+argument remains the initial value; the runtime switch avoids the 999-byte
+XNU command-line limit.
+
+`kern.unixnu_cpufreq_stats` reports the most recent completed 10-second window:
+per-domain changes, mean vote, mean/min/max actual state in kHz, mean busy,
+throttle and ramp counters, per-CPU mean busy, and applied recommended/parked
+masks. `kern.unixnu_armcpu_stats` exports up to 20 existing ArmCpu diagnostic
+rows, including the always-present `[cpu wake]` and `[cpu psci]` rows;
+per-core idle/IPI rows require `diag=1`. These read-only handlers copy cached
+counters and perform no MMIO or frequency votes. A sheng macOS build with these
+changes booted and verified the gate transition 1 to 0 to 1, the 10-second
+statistics, and the ArmCpu rows. In a 30-sample bright-screen idle capture all
+samples had `render_framing=0`; L3 voted 307.2 MHz in 7 samples and d1 voted
+499.2 MHz in 22 samples. The ArmCpu PSCI row reported mode 0 because the PSCI
+idle hooks were not enabled in that build.
 
 Text snapshots add `boost_enabled`, `boost_khz` and `boost_active`.
 `boost_active` describes the software vote, not a measured sustained clock.
