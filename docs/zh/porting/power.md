@@ -210,8 +210,9 @@ SM8550 上的调频输入：
 
 - CPU：每 16 ms 读取调度器记录的各 CPU 空闲时间。频域跟随其中最忙的 CPU，留 1.25 倍余量，连续四个较闲的窗口后才降频。
 - GPU：读取 GMU XO 忙碌计数器，按让 GPU 约一半时间忙碌的档位通过 HFI 投票，同时投该档位的带宽。
-- 触摸：收到触摸报告后，P 频域和 GPU 保持最高档，直到最后一次报告后 1 s（`cpufreq-boost-ms`、`gpu-dcvs-boost-ms`）。
-- 帧：最近 4 个窗口中有 2 个有 GPU 提交时，所有 CPU 频域在 300 ms 内不低于各自最高档的 60%。GPU 从空闲降频后恢复工作时，50 ms 内以当前频率的两倍运行，至少 578 MHz。
+- 触摸：`cpufreq-boost-ms` 和 `gpu-dcvs-boost-ms` 设置 CPU 和 GPU 的初始保持时间。旧示例为 1 秒。当前 sheng 构建中，`kern.unixnu_cpufreq_boost_ms` 在 HID 或触摸输入后将 P 核域保持在最高档，默认 200 ms（范围 0–2000 ms）。`kern.unixnu_gpu_touch_boost_ms` 控制 GPU DCVS 触摸升频保持时间，默认 0（关闭，范围 0–5000 ms）。默认仅触摸屏报告为 GPU 升频续期（`gpu-dcvs-hid-boost=0`）。GPU 升频仅在 `allow_boost` 为真时生效，LowPower、PanelOff 和高热压力下禁用。
+- 帧：最近 4 个窗口中有 2 个出现 GPU 提交时，启动 CPU 频率下限，各域至少保持最高频率的 60%，prime 域为 75%。`kern.unixnu_cpufreq_frame_ms` 控制保持时间，当前构建默认 120 ms，替代旧示例中的 300 ms（范围 0–2000 ms，0 关闭帧下限）。空闲降频后的 GPU 工作以当前频率的两倍起步，最低 578 MHz，保持 50 ms。
+- 启动：`kern.unixnu_cpufreq_launch_ms` 控制近期输入后应用 exec 触发的 CPU 启动升频保持时间，默认 600 ms（范围 0–5000 ms）。
 - fence 等待：等待者睡眠到 fence 中断为止，最长 1 ms（`gpu-pause-us`），不再轮询。
 
 **结果：** 频率请求和电源转换产生可观察效果，并保持依赖设备正常运行。
@@ -309,6 +310,8 @@ sheng 充电热控策略先使用充电电流控制，不在正常温度下施�
 d1 投票 2803.2MHz、d2 出现 3187.2MHz Turbo 投票。Turbo 是软件投票，
 不等同于持续热稳定成绩；本次短测未触发高温 CPU 分档，分档由主机测试覆盖。
 
+perf1 四个运行时 sysctl 均仅限 root 使用。写入后覆盖启动参数提供的初值，无需重启。越界写入返回 `EINVAL`（Invalid argument）。auto1 实机按 GPU 触摸、CPU HID/触摸、帧下限、启动的顺序读得默认值 0/200/120/600 ms，写入 120/300/200/900 ms 后回读一致。GPU 触摸和启动项均拒绝 5001，随后恢复默认值。冷态基准与 grace1 的各项差异均不超过 1.1%，未观察到回退。受控的无窗口 Metal 计算测试每轮运行 8 秒，均完成 480 帧、59.96 fps。每轮按 50 ms 间隔采样 6 秒，`frame_ms=120/40/0` 时帧下限分别在 120/120、120/120、0/120 个样本中生效，d1 平均投票分别为 1869.8/1904.9/1023.3 MHz，d2 为 2227/2227/830.0 MHz，d2 升频生效样本数为 0/0/1。d0 和 L3 始终投票 2016 和 1804.8 MHz。负载期间 `render_framing=0`、`scene=0`、`touch_boost=0`，GPU 忙碌率多为 5%–7%。该无窗口负载无法验证可见帧节奏或实际游戏 FPS 提升。所有默认值保持不变，帧下限仍为 120 ms。是否仅对前台交互或真实渲染启用帧下限，仍需实际交互 A/B 测试。
+
 文本快照新增 boost_enabled、boost_khz、boost_active。boost_active
 表示软件投票，不等于持续实测频率。保存的 cf2 / macOS 27.3 日志
 确认投票 3187200 kHz 和保护回退，但对应满载硬件采样仍是
@@ -341,8 +344,9 @@ root-only 运行时 sysctl `kern.unixnu_psci_idle` 可在启动后读取或写�
 PSCI 版本与 CPU_SUSPEND 特性检查成功。mode 0 不调用 `CPU_SUSPEND`；
 切到 mode 2 后从切换时开始重新累计驻留 streak。debugger rendezvous 发送
 IPI 前会先唤醒处于 PSCI power-down 的核。ArmCpu 主机检查覆盖模式抑制、
-模式 1–4、ready 门控、计数与 parked mask；该运行时模式实现尚未在本实验中
-完成实机验证。
+模式 1–4、ready 门控、计数与 parked mask。psci1 run2 实机测试中，模式 0 稳定，`att=0 pd=0`。模式 2 亮屏时短空闲频繁，未形成连续 8 ms 的 `long_streak`，`skip_short` 持续增加，`att=0 pd=0`，亮屏挂起未触发且未验证。模式 2 灭屏约 12 秒后，计数达到 `att=2293 pd=2282 inl=11 err=0`，各核 `pd_cpu=0/812/704/144/166/132/107/217`，唤醒正常。测试后恢复模式 0。
+
+sheng auto1 每次普通重启都会进入 fastboot 并等待主机处理。主机可按需先刷写 `boot_b`，再执行 `fastboot reboot` 启动 macOS，也可直接执行 `fastboot reboot`。仅在 `kPERestartCPU` 且 `platform_reset_available` 时，才会在 PSCI `SYSTEM_RESET` 前写入并回读校验 PMIC SDAM 的 bootloader 重启原因。关机、睡眠和 panic 重启路径不变。独立的亮屏长空闲 E 核推荐开关 `kern.unixnu_cpufreq_bright_idle_park` 默认 0。模式 1 设计为亮屏轻载空闲 2 秒后推荐 E 核（`0x07`），所有核心保持在线，不设置 PSCI parked mask，不执行 `CPU_SUSPEND`。主机测试通过，实机采样仅观察到 `rec_mask=0xff`，该功能未验收，保持关闭。
 
 开盖或按电源键会请求完整唤醒。背光等待两帧显示后恢复，最长等待 1500 ms；没有帧计数时
 等待 600 ms。触摸板报告间隔超过 60 ms 时重新建立触点位置。合盖时释放屏幕触点，

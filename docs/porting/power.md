@@ -173,8 +173,9 @@ On SM8550 the governors use these inputs:
 
 - CPU: each CPU's idle time from the scheduler, read every 16 ms. A domain follows its busiest CPU with a 1.25 margin and steps down after four quieter windows.
 - GPU: the GMU XO busy counter. The level that keeps the GPU about half busy is voted over HFI together with that level's bandwidth.
-- Touch: a touch report holds the P CPU domains and the GPU at their top level until 1 s after the last report (`cpufreq-boost-ms`, `gpu-dcvs-boost-ms`).
-- Frames: GPU submissions in 2 of the last 4 windows keep every CPU domain at 60 percent of its top level or more for 300 ms. GPU work after an idle drop starts at twice the current clock, at least 578 MHz, for 50 ms.
+- Touch: `cpufreq-boost-ms` and `gpu-dcvs-boost-ms` set the initial CPU and GPU hold times. The legacy example used 1 s. On this sheng build, `kern.unixnu_cpufreq_boost_ms` holds the P CPU domains at their top level after HID or touch input for 200 ms by default (range 0–2000 ms). `kern.unixnu_gpu_touch_boost_ms` controls the GPU DCVS touch boost hold and defaults to 0 (off, range 0–5000 ms). By default, only touchscreen reports renew the GPU hold (`gpu-dcvs-hid-boost=0`). GPU boost requires `allow_boost` to be true. LowPower, PanelOff, and high thermal pressure disable it.
+- Frames: GPU submissions in 2 of the last 4 windows start a CPU frequency floor of 60% of each domain's top level, or 75% for the prime domain. `kern.unixnu_cpufreq_frame_ms` controls the hold time and defaults to 120 ms on this build, replacing the legacy 300 ms example (range 0–2000 ms, 0 disables the floor). GPU work after an idle drop starts at twice the current clock, at least 578 MHz, for 50 ms.
+- Launch: `kern.unixnu_cpufreq_launch_ms` controls the CPU launch boost hold for an application exec following recent input. It defaults to 600 ms (range 0–5000 ms).
 - Fence waits: a waiter sleeps until the fence interrupt, at most 1 ms (`gpu-pause-us`), instead of polling.
 
 **Result:** frequency requests and power transitions have observed effects and
@@ -295,6 +296,8 @@ the virtual temperature was 35.94 degrees C and level 7 had reduced FCC to
 sustained thermal-stability result. The high-temperature CPU tiers were covered
 by host tests but were not reached in this short run.
 
+All four perf1 runtime sysctls are root-only. Writes override the boot-time initial values without reboot. Out-of-range writes return `EINVAL` (Invalid argument). On auto1, GPU touch, CPU HID/touch, frame-floor, and launch holds read 0/200/120/600 ms by default. Writes of 120/300/200/900 ms read back correctly. GPU touch and launch each rejected 5001. Defaults were restored. Cold-state benchmark differences from grace1 were within 1.1%, with no observed regression. A controlled headless Metal compute test submitted 480 frames at 59.96 fps in each 8 s run. At `frame_ms=120/40/0`, the floor was active in 120/120, 120/120, and 0/120 samples, respectively, sampled every 50 ms for 6 s. Mean d1 votes were 1869.8/1904.9/1023.3 MHz and mean d2 votes were 2227/2227/830.0 MHz. d2 boost was active in 0/0/1 samples. d0 and L3 stayed at 2016 and 1804.8 MHz. During load, `render_framing=0`, `scene=0`, `touch_boost=0`, and GPU busy was mostly 5–7%. This windowless workload cannot establish visible frame pacing or real-game FPS gains. All defaults remain unchanged, including the 120 ms frame-floor hold. Foreground interaction or real-render gating needs interactive A/B testing.
+
 Text snapshots add `boost_enabled`, `boost_khz` and `boost_active`.
 `boost_active` describes the software vote, not a measured sustained clock.
 The saved cf2 macOS 27.3 capture showed a 3187200 kHz vote and protection
@@ -333,9 +336,9 @@ least 8 ms and is suppressed during active GPU render. Runtime entry still
 requires the firmware PSCI version and CPU_SUSPEND feature checks to succeed.
 In mode 0 no `CPU_SUSPEND` call is issued; enabling mode 2 starts streak
 accumulation after the switch. Before a debugger rendezvous sends an IPI, cores
-in a PSCI power-down are woken first. ArmCpu host checks cover mode suppression,
-modes 1-4, readiness gating, sticky counters and parked masks; the runtime
-mode implementation has not yet been device-validated in this experiment.
+in a PSCI power-down are woken first. ArmCpu host checks cover mode suppression, modes 1-4, readiness gating, sticky counters and parked masks. On psci1 run2, mode 0 was stable with `att=0 pd=0`. In mode 2 with the screen on, frequent short idle periods prevented a continuous 8 ms `long_streak`. `skip_short` increased while `att=0 pd=0`, so bright-screen suspend remains unvalidated. After about 12 s with the panel off in mode 2, counters reached `att=2293 pd=2282 inl=11 err=0`, with per-core `pd_cpu=0/812/704/144/166/132/107/217`. Wake was normal. Mode 0 was restored.
+
+On sheng auto1, every normal restart enters fastboot and waits for a host. Run `fastboot reboot` to boot macOS, optionally after flashing `boot_b`. Only `kPERestartCPU` with `platform_reset_available` writes and verifies the PMIC SDAM bootloader reason before PSCI `SYSTEM_RESET`. Poweroff, sleep, and panic restart paths are unchanged. The separate bright long-idle E-core recommendation, `kern.unixnu_cpufreq_bright_idle_park`, defaults to 0. Mode 1 is designed to recommend E cores (`0x07`) after 2 s of light idle with the screen on, keeping all cores online without a PSCI parked mask or `CPU_SUSPEND`. Host tests passed, but device sampling showed only `rec_mask=0xff`. The feature remains unaccepted and disabled.
 
 Opening the lid or pressing the power key requests a full wake. The backlight
 returns after two presented frames, with a 1500 ms timeout; a display without
