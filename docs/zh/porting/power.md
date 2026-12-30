@@ -297,6 +297,18 @@ MMIO 或频率投票。包含这些改动的 sheng macOS 构建已启动并验�
 `render_framing=0`；L3 有 7 个样本投 307.2MHz，d1 有 22 个样本投
 499.2MHz。该构建未启用 PSCI idle 钩子，因此 ArmCpu 的 PSCI 行报告 mode 0。
 
+sheng 充电热控策略先使用充电电流控制，不在正常温度下施加充电派生的 CPU
+上限。充电热档 0–10 完全不限 CPU；档 11–12 将 d1/d2 投票限制到 95%，
+档 13 为 90%，档 14 为 85%，档 15 为 80%。仅当 GPU、内存和 CPU 温度采样
+有效且无 LMh/热压时，活跃的 600ms HID 突发才可在已有高温上限基础上放宽
+5 个百分点；非突发与 base=0 不变。这些值不修改 SIC/FCC 充电电流表、
+电池 JEITA 阈值、USB 接口保护或 95/92°C Turbo 上限。在 charge1 sheng
+构建上，7 个 120W 样本在虚拟温度 35.55–36.41°C、充电热档 8 时保持
+`charge_cap_pct=0`、FCC 22A，CPU 无充电上限；短时 8 线程负载后虚拟温度
+35.94°C、档 7 时 FCC 已降到 14.1A 而 `charge_cap_pct` 仍为 0，负载中
+d1 投票 2803.2MHz、d2 出现 3187.2MHz Turbo 投票。Turbo 是软件投票，
+不等同于持续热稳定成绩；本次短测未触发高温 CPU 分档，分档由主机测试覆盖。
+
 文本快照新增 boost_enabled、boost_khz、boost_active。boost_active
 表示软件投票，不等于持续实测频率。保存的 cf2 / macOS 27.3 日志
 确认投票 3187200 kHz 和保护回退，但对应满载硬件采样仍是

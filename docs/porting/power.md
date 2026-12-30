@@ -277,6 +277,24 @@ samples had `render_framing=0`; L3 voted 307.2 MHz in 7 samples and d1 voted
 499.2 MHz in 22 samples. The ArmCpu PSCI row reported mode 0 because the PSCI
 idle hooks were not enabled in that build.
 
+The sheng charge-thermal policy uses charge-current control first and does not
+impose a charge-derived CPU cap at normal temperatures. Charging thermal levels
+0-10 leave the CPU uncapped; levels 11-12 cap the d1/d2 vote at 95 percent,
+level 13 at 90, level 14 at 85 and level 15 at 80. An active 600 ms HID burst
+may relax an existing high-temperature base by five percentage points when
+the GPU, memory and CPU temperature samples are valid and no LMh or thermal
+pressure is present; non-burst execution and base zero remain unchanged.
+These values do not alter the SIC/FCC charging-current tables, pack JEITA
+thresholds, USB connector protection, or the 95/92 degrees C turbo limits.
+On the charge1 sheng build, seven 120 W samples at a virtual temperature of
+35.55-36.41 degrees C and charging thermal level 8 kept `charge_cap_pct=0`,
+FCC at 22 A and CPU charging caps disabled. After a short eight-thread load,
+the virtual temperature was 35.94 degrees C and level 7 had reduced FCC to
+14.1 A while `charge_cap_pct` remained zero; d1 voted 2803.2 MHz and d2 voted
+3187.2 MHz (Turbo) during the load. Turbo is a software vote here, not a
+sustained thermal-stability result. The high-temperature CPU tiers were covered
+by host tests but were not reached in this short run.
+
 Text snapshots add `boost_enabled`, `boost_khz` and `boost_active`.
 `boost_active` describes the software vote, not a measured sustained clock.
 The saved cf2 macOS 27.3 capture showed a 3187200 kHz vote and protection
