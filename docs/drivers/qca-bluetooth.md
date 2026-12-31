@@ -49,3 +49,5 @@ python3 tools/build-type0.py
 ```
 
 See [Bluetooth adaptation](/porting/bluetooth) for board hardware wiring, power sequencing, and device verification.
+
+The sheng personal build queues LE readiness indications after the feature event and preserves stylus handling.

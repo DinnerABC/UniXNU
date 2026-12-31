@@ -146,3 +146,5 @@ volatile int native_touch_ids[NVT_SLOTS];
 - [XNU 驱动](/zh/drivers/xnu-drivers)
 - [设备树匹配](/zh/drivers/device-tree-matching)
 - [参考设备记录](/zh/devices/sheng)
+
+sheng 个人版在选择笔型号前启用主动扫描，启动主动笔扫描时跳过标准 doze 命令。

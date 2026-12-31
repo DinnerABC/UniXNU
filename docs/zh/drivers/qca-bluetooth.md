@@ -27,3 +27,5 @@ python3 tools/test-geni.py
 python3 tools/build-bluetool.py
 python3 tools/build-type0.py
 ```
+
+sheng 个人版在特性事件后按序转发 LE 就绪通知，保留手写笔事件处理。

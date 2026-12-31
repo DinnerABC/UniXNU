@@ -40,3 +40,5 @@ clang++ -std=c++17 -I.. tests/ucsi_host.cpp && ./a.out
 ```
 
 See [USB adaptation](/porting/usb) for board wiring, prelink roots, and Mac pairing checks.
+
+The sheng personal build restarts the USB 3 PHY after four-lane DisplayPort use.

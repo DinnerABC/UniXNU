@@ -16,3 +16,5 @@ Qualcomm SM8550 Iris/Venus 硬件视频编解码内核驱动，通过 VideoToolb
 - **HFI v6 与固件打包**: 管理 VPU30 寄存器、GDSC 电源域、`ArmSmmu4K` 4 KiB SMMU 映射与 HFI v6 队列; 使用 `scripts/stage-video-firmware.py` 打包签名视频固件。
 
 详见 [视频编解码适配](/zh/porting/video)。
+
+sheng 个人版响应 HEVC Main 和 Main 10 能力查询，短暂停时保留解码会话。

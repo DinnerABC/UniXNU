@@ -22,3 +22,5 @@
 ```sh
 clang++ -std=c++17 -I.. tests/ucsi_host.cpp && ./a.out
 ```
+
+sheng 个人版在退出四通道 DisplayPort 后重新启动 USB 3 PHY。

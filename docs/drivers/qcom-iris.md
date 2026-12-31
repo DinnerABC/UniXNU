@@ -27,3 +27,5 @@ Qualcomm SM8550 Iris/Venus hardware video codec driver for UniXNU, bridging hard
 3. Connect the VideoToolbox paravirt host bridge so hardware sessions are advertised to `AVFoundation` and `WebKit`.
 
 See [Video codec adaptation](/porting/video) for bring-up and verification steps.
+
+The sheng personal build answers HEVC Main and Main 10 capability queries and retains replayable decoder sessions across short pauses.

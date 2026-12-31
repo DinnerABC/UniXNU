@@ -148,3 +148,5 @@ They can be compared with display flips in `kernel.rings.txt`.
 - [XNU drivers](/drivers/xnu-drivers)
 - [Device tree matching](/drivers/device-tree-matching)
 - [Reference device record](/devices/sheng)
+
+The sheng personal build enables active scan before selecting the pen model and omits standard doze during active pen startup.
