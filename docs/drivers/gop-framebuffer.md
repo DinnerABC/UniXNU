@@ -34,3 +34,5 @@ Frame diagnostics retain allocation, command, completion and GPU/display timing.
 Frame diagnostics read physical addresses from prepared direct-display slots. Validation reports zero until mapping, and the flip records the mapped address. Diagnostic observers do not prepare descriptors or query their physical segments.
 
 The sheng personal build routes color matrices to DPU9 PCC and supports scaled external output.
+
+The sheng daily2 build combines LCD timings and color processing with device-side swap scheduling and video cropping. It retains the personal 500 nit calibration.
