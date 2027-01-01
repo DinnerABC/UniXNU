@@ -138,6 +138,19 @@ def cmd_defconfig(ctx):
         parse_config(contents)
         chunks.append(contents.rstrip() + '\n')
     ctx.work.mkdir(parents=True, exist_ok=True)
+    if ctx.args.data_ramdisk:
+        import os, re
+        expected = os.environ.get('UNI_INSTALLED_DATA_UUID')
+        if expected:
+            identity = runtime.seed_uuid(Path(__file__).resolve().parents[2], Path(ctx.args.data_ramdisk))
+            if identity != expected:
+                raise Error('Installed seed does not match the kernel Data identity')
+            text, count = re.subn(r'^CONFIG_XNU_OWNER_DATA_VOLUME_UUID=.*$',
+                                  f'CONFIG_XNU_OWNER_DATA_VOLUME_UUID="{identity}"',
+                                  '\n'.join(chunks), flags=re.M)
+            if count != 1:
+                raise Error('Expected a single owner Data identity')
+            chunks = [text]
     ctx.config_path.write_text('\n'.join(chunks))
     ctx.remember_config(ctx.args.name)
     log(f'configuration {ctx.args.name} -> {ctx.config_path}')
