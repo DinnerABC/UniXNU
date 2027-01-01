@@ -5,6 +5,9 @@
 ../../../../../patches/xnu-12377/public-entitlements-header.patch
 ../../../../../patches/xnu-12377/apple-only-cpu-tunables.patch
 ../../../../../patches/xnu-12377/non-apple-cache-monitor.patch
+../../../../../patches/xnu-12377/non-apple-arm64-cache-topology.patch
+../../../../../patches/xnu-12377/non-apple-arm64-crypto-isa.patch
+../../../../../patches/xnu-12377/bcm2837-mcore-3cluster.patch
 ../../../../../patches/xnu-12377/native-4k-bootstrap-capacity.patch
 ../../../../../patches/xnu-12377/native-dt-panic-region.patch
 ../../../../../patches/xnu-12377/armvirt-platform-personality.patch

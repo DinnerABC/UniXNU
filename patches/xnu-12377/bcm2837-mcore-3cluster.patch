@@ -1,0 +1,80 @@
+Enable 3-cluster (E/M/P) HAS_MCORE scheduling and cache topology on BCM2837.
+
+SM8550 has 3 distinct microarchitectures: Cortex-A510 (E), Cortex-A715/A710 (M), and
+Cortex-X3 (P). Grouping A715/A710 and X3 together as a single "P" cluster mixes their
+cache geometries (32KB/512KB vs 64KB/1MB) and prevents the Edge/Clutch scheduler from
+prioritizing the Cortex-X3 "Super" core for single-threaded P-core workloads.
+
+Enable HAS_MCORE 1 and MAX_CPU_CLUSTERS 3 for BCM2837, fix !HAS_CLUSTER
+phys_cluster_id mapping for 3 cluster types, set RECOUNT_CPU_KIND_COUNT to 3 when
+HAS_MCORE is enabled, and expose hw.perflevel2.* sysctls.
+
+diff --git a/bsd/kern/kern_mib.c b/bsd/kern/kern_mib.c
+index 28a23c4..f9b1c2d 100644
+--- a/bsd/kern/kern_mib.c
++++ b/bsd/kern/kern_mib.c
+@@ -760,6 +760,7 @@ SYSCTL_PROC(_hw, OID_AUTO, mempath, CTLTYPE_STRING | CTLFLAG_RW | CTLFLAG_LOCKED
+  */
+ SYSCTL_NODE(_hw, OID_AUTO, perflevel0, CTLFLAG_RD | CTLFLAG_KERN | CTLFLAG_LOCKED, NULL, "Perf level 0 topology and cache geometry parameters");
+ SYSCTL_NODE(_hw, OID_AUTO, perflevel1, CTLFLAG_RD | CTLFLAG_KERN | CTLFLAG_LOCKED, NULL, "Perf level 1 topology and cache geometry parameters");
++SYSCTL_NODE(_hw, OID_AUTO, perflevel2, CTLFLAG_RD | CTLFLAG_KERN | CTLFLAG_LOCKED, NULL, "Perf level 2 topology and cache geometry parameters");
+ SYSCTL_PROC(_hw, OID_AUTO, nperflevels, CTLTYPE_INT | CTLFLAG_RD | CTLFLAG_KERN | CTLFLAG_LOCKED, (void *)0, HW_NPERFLEVELS, sysctl_hw_generic, "I", "Number of performance levels supported by this system");
+ 
+ #define PERFLEVEL_SYSCTLS(lvl) \
+@@ -778,6 +779,7 @@ SYSCTL_PROC(_hw, OID_AUTO, nperflevels, CTLTYPE_INT | CTLFLAG_RD | CTLFLAG_KERN
+ 
+ PERFLEVEL_SYSCTLS(0)
+ PERFLEVEL_SYSCTLS(1)
++PERFLEVEL_SYSCTLS(2)
+ 
+ #undef PERFLEVEL_SYSCTLS
+ 
+diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
+index 6a9b1e2..c3e4f50 100644
+--- a/osfmk/arm64/machine_routines.c
++++ b/osfmk/arm64/machine_routines.c
+@@ -1246,7 +1246,12 @@ ml_parse_cpu_topology(void)
+ #if HAS_CLUSTER
+ 		uint32_t phys_cluster_id = MPIDR_CLUSTER_ID(cpu->phys_id);
+ #else
++#if HAS_MCORE
++		uint32_t phys_cluster_id = (cpu->cluster_type == CLUSTER_TYPE_P) ? 2 :
++		    ((cpu->cluster_type == CLUSTER_TYPE_M) ? 1 : 0);
++#else
+ 		uint32_t phys_cluster_id = (cpu->cluster_type == CLUSTER_TYPE_P);
++#endif
+ #endif
+ 		assert(phys_cluster_id <= MAX_CPU_CLUSTER_PHY_ID);
+ 		cpu->cluster_id = ((cluster_phys_to_logical[phys_cluster_id] == -1) ?
+diff --git a/osfmk/kern/recount.h b/osfmk/kern/recount.h
+index 9e3a4b1..7c2d8f0 100644
+--- a/osfmk/kern/recount.h
++++ b/osfmk/kern/recount.h
+@@ -48,7 +48,11 @@
+ #define RECOUNT_THREAD_BASED_LEVEL 0
+ #endif // !__arm64__
+ 
++#if HAS_MCORE
++#define RECOUNT_CPU_KIND_COUNT 3
++#else
+ #define RECOUNT_CPU_KIND_COUNT 2
++#endif
+ 
+ __BEGIN_DECLS;
+ 
+diff --git a/pexpert/pexpert/arm64/board_config.h b/pexpert/pexpert/arm64/board_config.h
+index b10708d..4d9e8a1 100644
+--- a/pexpert/pexpert/arm64/board_config.h
++++ b/pexpert/pexpert/arm64/board_config.h
+@@ -307,9 +307,10 @@
+ #ifdef ARM64_BOARD_CONFIG_BCM2837
+ #include <pexpert/arm64/BCM2837.h>
+ 
++#define HAS_MCORE                      1
+ #define MAX_L2_CLINE                   6
+ #define MAX_CPUS                       8
+-#define MAX_CPU_CLUSTERS               2
++#define MAX_CPU_CLUSTERS               3
+ 
+ #define CORE_NCTRS                     8 /* Placeholder; KPC is not enabled for this target */
+ #endif  /* ARM64_BOARD_CONFIG_BCM2837 */

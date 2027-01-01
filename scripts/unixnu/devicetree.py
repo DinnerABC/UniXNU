@@ -390,10 +390,10 @@ def generate(dtb, config, *, unique_chip_id=None, data=False, trust=False, addon
                       ('compatible', entry.properties['compatible']),
                       ('timebase-frequency', struct.pack('<I', cpus.scalar('timebase-frequency')))]
         if 'unixnu,cluster-type' in entry.properties:
-            # XNU reads the cluster type as an integer character: 'E' or 'P'.
+            # XNU reads the cluster type as an integer character: 'E', 'M', or 'P'.
             kind = entry.strings('unixnu,cluster-type')
-            if kind not in (['E'], ['P']):
-                raise Error(f'{entry.name}: unixnu,cluster-type must be "E" or "P"')
+            if kind not in (['E'], ['M'], ['P']):
+                raise Error(f'{entry.name}: unixnu,cluster-type must be "E", "M", or "P"')
             properties.append(('cluster-type', struct.pack('<I', ord(kind[0]))))
         cpu_nodes.append(node(f'cpu{len(cpu_nodes)}', properties))
     if not cpu_nodes:

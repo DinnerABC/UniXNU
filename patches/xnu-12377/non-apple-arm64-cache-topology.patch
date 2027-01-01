@@ -1,0 +1,380 @@
+Decode 64-bit FEAT_CCIDX CCSIDR_EL1 values and report L2 and L3 caches separately on ARM64.
+
+XNU's machine_read_ccsidr() truncates CCSIDR_EL1 to 32 bits and do_cacheid() always decodes
+the legacy 32-bit CCSIDR layout (Assoc[12:3], NumSets[27:13]). On Armv8.3+/Armv9 cores that
+implement FEAT_CCIDX (ID_AA64MMFR2_EL1.CCIDX == 1, e.g. Cortex-A510/A710/A715/X3 + DSU-110),
+NumSets lives in bits [55:32] and Associativity in bits [23:3], so truncating to 32 bits drops
+NumSets and yields bogus cache sizes and vm_cache_geometry_colors.
+
+In addition, do_cacheid() overwrote c_l2size with L3 whenever Ctype3 == 0x4 (discarding L2),
+ml_cpu_get_info_type() hardcoded l3_settings = 0 and l3_cache_size = 0xFFFFFFFF,
+ml_cpu_cache_sharing() returned 0 for level > 2, and kern_mib.c left hw.cachesize[3] and
+hw.cacheconfig[3] at 0 on arm64.
+
+Keep 2-level (no L3) platforms unchanged: when Ctype3 is absent, c_l3size stays 0,
+l3_cache_size stays 0xFFFFFFFF (hw.l3cachesize -> EINVAL), and L3 sharing stays 0.
+
+diff --git a/bsd/kern/kern_mib.c b/bsd/kern/kern_mib.c
+index e67ea79..28a23c4 100644
+--- a/bsd/kern/kern_mib.c
++++ b/bsd/kern/kern_mib.c
+@@ -650,6 +650,7 @@ sysctl_hw_cachesize(struct sysctl_oid *oidp __unused, void *arg1 __unused,
+ 	cachesize[0] = ml_get_machine_mem();
+ 	cachesize[1] = cache_info_type(min_perflevel_cluster_type)->c_dsize; /* Using the DCache */
+ 	cachesize[2] = cache_info_type(min_perflevel_cluster_type)->c_l2size;
++	cachesize[3] = cache_info_type(min_perflevel_cluster_type)->c_l3size;
+ #else
+ #error unknown architecture
+ #endif
+@@ -1368,7 +1369,7 @@ sysctl_mib_init(void)
+ 	cacheconfig[0] = ml_wait_max_cpus();
+ 	cacheconfig[1] = ml_cpu_cache_sharing(1, min_perflevel_cluster_type, true);
+ 	cacheconfig[2] = ml_cpu_cache_sharing(2, min_perflevel_cluster_type, true);
+-	cacheconfig[3] = 0;
++	cacheconfig[3] = ml_cpu_cache_sharing(3, min_perflevel_cluster_type, true);
+ 	cacheconfig[4] = 0;
+ 	cacheconfig[5] = 0;
+ 	cacheconfig[6] = 0;
+diff --git a/osfmk/arm/cpuid.c b/osfmk/arm/cpuid.c
+index 2b838e7..3a401ec 100644
+--- a/osfmk/arm/cpuid.c
++++ b/osfmk/arm/cpuid.c
+@@ -73,6 +73,44 @@ typedef union {
+ 	uint32_t           value;
+ } arm_cache_ccsidr_info_t;
+ 
++static void
++arm_decode_ccsidr(uint64_t ccsidr, bool ccidx,
++    uint32_t *linesz_out, uint32_t *assoc_out,
++    uint32_t *sets_out, uint32_t *size_out)
++{
++	uint32_t line_bits = (uint32_t)(ccsidr & 0x7ULL);
++	uint32_t linesz = 4U * (1U << (line_bits + 2U));
++	uint32_t assoc;
++	uint32_t sets;
++
++	if (ccidx) {
++		/* FEAT_CCIDX (64-bit CCSIDR_EL1): Assoc[23:3], NumSets[55:32] */
++		assoc = (uint32_t)(((ccsidr >> 3) & 0x1fffffULL) + 1ULL);
++		sets = (uint32_t)(((ccsidr >> 32) & 0xffffffULL) + 1ULL);
++	} else {
++		/* Legacy 32-bit CCSIDR_EL1: Assoc[12:3], NumSets[27:13] */
++		arm_cache_ccsidr_info_t legacy = { .value = (uint32_t)ccsidr };
++		assoc = legacy.bits.Assoc + 1U;
++		sets = legacy.bits.NumSets + 1U;
++	}
++
++	uint64_t total = (uint64_t)sets * (uint64_t)linesz * (uint64_t)assoc;
++	uint32_t size = (total > UINT32_MAX) ? UINT32_MAX : (uint32_t)total;
++
++	if (linesz_out) {
++		*linesz_out = linesz;
++	}
++	if (assoc_out) {
++		*assoc_out = assoc;
++	}
++	if (sets_out) {
++		*sets_out = sets;
++	}
++	if (size_out) {
++		*size_out = size;
++	}
++}
++
+ /* Statics */
+ 
+ static SECURITY_READ_ONLY_LATE(arm_cpu_info_t) cpuid_cpu_info;
+@@ -415,7 +453,14 @@ void
+ do_cacheid(void)
+ {
+ 	arm_cache_clidr_info_t arm_cache_clidr_info;
+-	arm_cache_ccsidr_info_t arm_cache_ccsidr_info;
++	uint64_t ccsidr_raw;
++	uint32_t linesz = 0, assoc = 0, sets = 0, size = 0;
++	uint32_t outer_linesz = 0, outer_sets = 0, outer_size = 0;
++	bool ccidx = false;
++
++#if defined(__arm64__)
++	ccidx = ((__builtin_arm_rsr64("ID_AA64MMFR2_EL1") & ID_AA64MMFR2_EL1_CCIDX_MASK) >= ID_AA64MMFR2_EL1_CCIDX_64BIT);
++#endif
+ 
+ 	/*
+ 	 * We only need to parse cache geometry parameters once per cluster type.
+@@ -444,85 +489,91 @@ do_cacheid(void)
+ 	/* Select L1 data/unified cache */
+ 
+ 	machine_write_csselr(CSSELR_L1, CSSELR_DATA_UNIFIED);
+-	arm_cache_ccsidr_info.value = machine_read_ccsidr();
++	ccsidr_raw = machine_read_ccsidr();
+ 
+ 	cpuid_cache_info_p->c_unified = (arm_cache_clidr_info.bits.Ctype1 == 0x4) ? 1 : 0;
+ 
+-	switch (arm_cache_ccsidr_info.bits.c_type) {
+-	case 0x1:
+-		cpuid_cache_info_p->c_type = CACHE_WRITE_ALLOCATION;
+-		break;
+-	case 0x2:
+-		cpuid_cache_info_p->c_type = CACHE_READ_ALLOCATION;
+-		break;
+-	case 0x4:
++	if (ccidx) {
++		/* FEAT_CCIDX drops legacy WT/WB/RA/WA bits [31:28] (RES0); Armv8.3+ data caches are WB. */
+ 		cpuid_cache_info_p->c_type = CACHE_WRITE_BACK;
+-		break;
+-	case 0x8:
+-		cpuid_cache_info_p->c_type = CACHE_WRITE_THROUGH;
+-		break;
+-	default:
+-		cpuid_cache_info_p->c_type = CACHE_UNKNOWN;
++	} else {
++		arm_cache_ccsidr_info_t legacy = { .value = (uint32_t)ccsidr_raw };
++		switch (legacy.bits.c_type) {
++		case 0x1:
++			cpuid_cache_info_p->c_type = CACHE_WRITE_ALLOCATION;
++			break;
++		case 0x2:
++			cpuid_cache_info_p->c_type = CACHE_READ_ALLOCATION;
++			break;
++		case 0x4:
++			cpuid_cache_info_p->c_type = CACHE_WRITE_BACK;
++			break;
++		case 0x8:
++			cpuid_cache_info_p->c_type = CACHE_WRITE_THROUGH;
++			break;
++		default:
++			cpuid_cache_info_p->c_type = CACHE_UNKNOWN;
++		}
+ 	}
+ 
+-	cpuid_cache_info_p->c_linesz = 4 * (1 << (arm_cache_ccsidr_info.bits.LineSize + 2));
+-	cpuid_cache_info_p->c_assoc = (arm_cache_ccsidr_info.bits.Assoc + 1);
++	arm_decode_ccsidr(ccsidr_raw, ccidx, &linesz, &assoc, &sets, &size);
++	cpuid_cache_info_p->c_linesz = linesz;
++	cpuid_cache_info_p->c_assoc = assoc;
+ 
+ 	/* I cache size */
+-	cpuid_cache_info_p->c_isize = (arm_cache_ccsidr_info.bits.NumSets + 1) * cpuid_cache_info_p->c_linesz * cpuid_cache_info_p->c_assoc;
++	cpuid_cache_info_p->c_isize = size;
+ 
+ 	/* D cache size */
+-	cpuid_cache_info_p->c_dsize = (arm_cache_ccsidr_info.bits.NumSets + 1) * cpuid_cache_info_p->c_linesz * cpuid_cache_info_p->c_assoc;
++	cpuid_cache_info_p->c_dsize = size;
++	cpuid_cache_info_p->c_inner_cache_size = cpuid_cache_info_p->c_dsize;
++
++	/* Probe L2 cache independently from L3 */
++	if ((arm_cache_clidr_info.bits.Ctype2 == 0x4) || (arm_cache_clidr_info.bits.Ctype2 == 0x2)) {
++		machine_write_csselr(CSSELR_L2, CSSELR_DATA_UNIFIED);
++		ccsidr_raw = machine_read_ccsidr();
++		arm_decode_ccsidr(ccsidr_raw, ccidx, &linesz, &assoc, &sets, &size);
++
++		cpuid_cache_info_p->c_linesz = linesz;
++		cpuid_cache_info_p->c_assoc = assoc;
++		cpuid_cache_info_p->c_l2size = size;
++		outer_linesz = linesz;
++		outer_sets = sets;
++		outer_size = size;
++	} else {
++		cpuid_cache_info_p->c_l2size = 0;
++	}
+ 
++	/* Probe L3 cache when present (e.g. DynamIQ Shared Unit L3) */
++	if ((arm_cache_clidr_info.bits.Ctype3 == 0x4) || (arm_cache_clidr_info.bits.Ctype3 == 0x2)) {
++		machine_write_csselr(CSSELR_L3, CSSELR_DATA_UNIFIED);
++		ccsidr_raw = machine_read_ccsidr();
++		arm_decode_ccsidr(ccsidr_raw, ccidx, &linesz, &assoc, &sets, &size);
++
++		cpuid_cache_info_p->c_linesz = linesz;
++		cpuid_cache_info_p->c_assoc = assoc;
++		cpuid_cache_info_p->c_l3size = size;
++		outer_linesz = linesz;
++		outer_sets = sets;
++		outer_size = size;
++	} else {
++		cpuid_cache_info_p->c_l3size = 0;
++	}
+ 
+-	if ((arm_cache_clidr_info.bits.Ctype3 == 0x4) ||
+-	    (arm_cache_clidr_info.bits.Ctype2 == 0x4) || (arm_cache_clidr_info.bits.Ctype2 == 0x2)) {
+-		if (arm_cache_clidr_info.bits.Ctype3 == 0x4) {
+-			/* Select L3 (LLC) if the SoC is new enough to have that.
+-			 * This will be the second-level cache for the highest-performing ACC. */
+-			machine_write_csselr(CSSELR_L3, CSSELR_DATA_UNIFIED);
+-		} else {
+-			/* Select L2 data cache */
+-			machine_write_csselr(CSSELR_L2, CSSELR_DATA_UNIFIED);
+-		}
+-		arm_cache_ccsidr_info.value = machine_read_ccsidr();
+-
+-		cpuid_cache_info_p->c_linesz = 4 * (1 << (arm_cache_ccsidr_info.bits.LineSize + 2));
+-		cpuid_cache_info_p->c_assoc = (arm_cache_ccsidr_info.bits.Assoc + 1);
+-		cpuid_cache_info_p->c_l2size = (arm_cache_ccsidr_info.bits.NumSets + 1) * cpuid_cache_info_p->c_linesz * cpuid_cache_info_p->c_assoc;
+-		cpuid_cache_info_p->c_inner_cache_size = cpuid_cache_info_p->c_dsize;
+-		cpuid_cache_info_p->c_bulksize_op = cpuid_cache_info_p->c_l2size;
+-
+-		/* capri has a 2MB L2 cache unlike every other SoC up to this
+-		 * point with a 1MB L2 cache, so to get the same performance
+-		 * gain from coloring, we have to double the number of colors.
+-		 * Note that in general (and in fact as it's implemented in
+-		 * i386/cpuid.c), the number of colors is calculated as the
+-		 * cache line size * the number of sets divided by the page
+-		 * size. Also note that for H8 devices and up, the page size
+-		 * will be 16k instead of 4, which will reduce the number of
+-		 * colors required. Thus, this is really a temporary solution
+-		 * for capri specifically that we may want to generalize later:
+-		 *
+-		 * TODO: Are there any special considerations for our unusual
+-		 * cache geometries (3MB)?
+-		 */
+-		vm_cache_geometry_colors = ((arm_cache_ccsidr_info.bits.NumSets + 1) * cpuid_cache_info_p->c_linesz) / PAGE_SIZE;
++	if (outer_size > 0) {
++		cpuid_cache_info_p->c_bulksize_op = outer_size;
++		uint64_t colors = ((uint64_t)outer_sets * (uint64_t)outer_linesz) / PAGE_SIZE;
++		vm_cache_geometry_colors = (unsigned int)(colors > 0 ? colors : 1);
+ 		kprintf(" vm_cache_geometry_colors: %d\n", vm_cache_geometry_colors);
+ 	} else {
+-		cpuid_cache_info_p->c_l2size = 0;
+-
+-		cpuid_cache_info_p->c_inner_cache_size = cpuid_cache_info_p->c_dsize;
+ 		cpuid_cache_info_p->c_bulksize_op = cpuid_cache_info_p->c_dsize;
+ 	}
+ 
+ 	if (cpuid_cache_info_p->c_unified == 0) {
+ 		machine_write_csselr(CSSELR_L1, CSSELR_INSTR);
+-		arm_cache_ccsidr_info.value = machine_read_ccsidr();
+-		uint32_t c_linesz = 4 * (1 << (arm_cache_ccsidr_info.bits.LineSize + 2));
+-		uint32_t c_assoc = (arm_cache_ccsidr_info.bits.Assoc + 1);
++		ccsidr_raw = machine_read_ccsidr();
++		arm_decode_ccsidr(ccsidr_raw, ccidx, NULL, NULL, NULL, &size);
+ 		/* I cache size */
+-		cpuid_cache_info_p->c_isize = (arm_cache_ccsidr_info.bits.NumSets + 1) * c_linesz * c_assoc;
++		cpuid_cache_info_p->c_isize = size;
+ 	}
+ 
+ 	if (cpuid_cache_info_p == cpuid_cache_info_boot_cpu) {
+@@ -532,7 +583,7 @@ do_cacheid(void)
+ 		thread_wakeup((event_t)&cpuid_cache_info_p->c_valid);
+ 	}
+ 
+-	kprintf("%s() - %u bytes %s cache (I:%u D:%u (%s)), %u-way assoc, %u bytes/line\n",
++	kprintf("%s() - %u bytes %s cache (I:%u D:%u (%s) L2:%u L3:%u ccidx:%u), %u-way assoc, %u bytes/line\n",
+ 	    __FUNCTION__,
+ 	    cpuid_cache_info_p->c_dsize + cpuid_cache_info_p->c_isize,
+ 	    ((cpuid_cache_info_p->c_type == CACHE_WRITE_BACK) ? "WB" :
+@@ -540,6 +591,9 @@ do_cacheid(void)
+ 	    cpuid_cache_info_p->c_isize,
+ 	    cpuid_cache_info_p->c_dsize,
+ 	    (cpuid_cache_info_p->c_unified) ? "unified" : "separate",
++	    cpuid_cache_info_p->c_l2size,
++	    cpuid_cache_info_p->c_l3size,
++	    (unsigned int)ccidx,
+ 	    cpuid_cache_info_p->c_assoc,
+ 	    cpuid_cache_info_p->c_linesz);
+ }
+diff --git a/osfmk/arm/cpuid.h b/osfmk/arm/cpuid.h
+index e79b80a..7aed630 100644
+--- a/osfmk/arm/cpuid.h
++++ b/osfmk/arm/cpuid.h
+@@ -330,6 +330,7 @@ typedef struct {
+ 	uint32_t     c_l2size;           /* L2 size, if present */
+ 	uint32_t     c_bulksize_op;      /* bulk operation size limit. 0 if disabled */
+ 	uint32_t     c_inner_cache_size; /* inner dache size */
++	uint32_t     c_l3size;           /* L3 size, if present */
+ 
+ } cache_info_t;
+ 
+diff --git a/osfmk/arm/cpuid_internal.h b/osfmk/arm/cpuid_internal.h
+index 741a738..68084f8 100644
+--- a/osfmk/arm/cpuid_internal.h
++++ b/osfmk/arm/cpuid_internal.h
+@@ -40,7 +40,7 @@ arm_mvfp_info_t *machine_arm_mvfp_info(void);
+ 
+ uint32_t machine_read_midr(void);
+ uint32_t machine_read_clidr(void);
+-uint32_t machine_read_ccsidr(void);
++uint64_t machine_read_ccsidr(void);
+ 
+ // CSSELR_EL1.Level bits position 0b1110.
+ typedef enum {
+diff --git a/osfmk/arm/machine_cpuid.c b/osfmk/arm/machine_cpuid.c
+index 128d5f6..ecd1cea 100644
+--- a/osfmk/arm/machine_cpuid.c
++++ b/osfmk/arm/machine_cpuid.c
+@@ -52,13 +52,13 @@ machine_read_clidr(void)
+ 	return (uint32_t)clidr;
+ }
+ 
+-uint32_t
++uint64_t
+ machine_read_ccsidr(void)
+ {
+ 	uint64_t ccsidr;
+ 	__asm__ volatile ("mrs	%0, CCSIDR_EL1"  : "=r" (ccsidr));
+ 
+-	return (uint32_t)ccsidr;
++	return ccsidr;
+ }
+ 
+ void
+diff --git a/osfmk/arm/machine_routines_common.c b/osfmk/arm/machine_routines_common.c
+index b65f76c..903aeae 100644
+--- a/osfmk/arm/machine_routines_common.c
++++ b/osfmk/arm/machine_routines_common.c
+@@ -1404,13 +1404,23 @@ ml_cpu_get_info_type(ml_cpu_info_t * ml_cpu_info, cluster_type_t cluster_type)
+ 	ml_cpu_info->l1_dcache_size = cpuid_cache_info->c_dsize;
+ 
+ #if (__ARM_ARCH__ >= 8)
+-	ml_cpu_info->l2_settings = 1;
+-	ml_cpu_info->l2_cache_size = cpuid_cache_info->c_l2size;
++	if (cpuid_cache_info->c_l2size > 0) {
++		ml_cpu_info->l2_settings = 1;
++		ml_cpu_info->l2_cache_size = cpuid_cache_info->c_l2size;
++	} else {
++		ml_cpu_info->l2_settings = 0;
++		ml_cpu_info->l2_cache_size = 0xFFFFFFFF;
++	}
+ #else
+ #error Unsupported arch
+ #endif
+-	ml_cpu_info->l3_settings = 0;
+-	ml_cpu_info->l3_cache_size = 0xFFFFFFFF;
++	if (cpuid_cache_info->c_l3size > 0) {
++		ml_cpu_info->l3_settings = 1;
++		ml_cpu_info->l3_cache_size = cpuid_cache_info->c_l3size;
++	} else {
++		ml_cpu_info->l3_settings = 0;
++		ml_cpu_info->l3_cache_size = 0xFFFFFFFF;
++	}
+ }
+ 
+ /*
+@@ -1468,9 +1478,14 @@ ml_cpu_cache_sharing(unsigned int level, cluster_type_t cluster_type, bool inclu
+ 	}
+ 
+ 	/*
+-	 * At present no supported ARM system features more than 2 levels of caches.
++	 * L3 cache (when present, e.g. DSU shared L3) is shared across all CPUs.
+ 	 */
+-	if (level > 2) {
++	if (level == 3) {
++		return (cache_info_type(cluster_type)->c_l3size > 0) ?
++		       ml_get_topology_info()->num_cpus : 0;
++	}
++
++	if (level > 3) {
+ 		return 0;
+ 	}
+ 
+diff --git a/osfmk/arm64/proc_reg.h b/osfmk/arm64/proc_reg.h
+index f4d148b..6c8d42e 100644
+--- a/osfmk/arm64/proc_reg.h
++++ b/osfmk/arm64/proc_reg.h
+@@ -3221,6 +3221,9 @@ typedef enum {
+ #define ID_AA64MMFR2_EL1_AT_OFFSET      32
+ #define ID_AA64MMFR2_EL1_AT_MASK        (0xfull << ID_AA64MMFR2_EL1_AT_OFFSET)
+ #define ID_AA64MMFR2_EL1_AT_LSE2_EN     (1ull << ID_AA64MMFR2_EL1_AT_OFFSET)
++#define ID_AA64MMFR2_EL1_CCIDX_OFFSET   20
++#define ID_AA64MMFR2_EL1_CCIDX_MASK     (0xfull << ID_AA64MMFR2_EL1_CCIDX_OFFSET)
++#define ID_AA64MMFR2_EL1_CCIDX_64BIT    (1ull << ID_AA64MMFR2_EL1_CCIDX_OFFSET)
+ #define ID_AA64MMFR2_EL1_VARANGE_OFFSET 16
+ #define ID_AA64MMFR2_EL1_VARANGE_MASK   (0xfull << ID_AA64MMFR2_EL1_VARANGE_OFFSET)
+ 
