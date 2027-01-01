@@ -23,9 +23,25 @@ kernel_args = ["-v", "serial=3", "debug=0x14e"]
 
 将占位符替换为设备所需输入。相对路径从配置文件所在目录解析。优先级为命令行、环境变量、本地文件、设备默认值。`kernel_args` 按名称覆盖板级参数，`--kernel-arg` 按名称覆盖本地参数。
 
-路径字段包括 `device`、`out`、`uefi`、`edk2`、`clang_bin`、`kernel_sdk`、`kernel_tools`、`kernelcache`、`kernel`、`trust_cache`、`owner_trust_cache`、`data_ramdisk`、`gpu_addon`、`dtb`、`fd`、`ramdisk` 和 `output`。其他字段为 `ipsw`（路径或 URL）、`unique_chip_id`（十六进制字符串）、`jobs`（正整数）、`target`（`DEBUG` 或 `RELEASE`）、`boot_menu_theme`（`default` 或 `oc-like`，对应 `--boot-menu-theme` 或 `UNIXNU_BOOT_MENU_THEME`）、`kernel_args`（字符串数组）。`ramdisk = "none"` 选择空启动镜像 ramdisk。
+路径字段包括 `device`、`out`、`uefi`、`edk2`、`clang_bin`、`kernel_sdk`、`kernel_tools`、`kernelcache`、`kernel`、`trust_cache`、`owner_trust_cache`、`data_ramdisk`、`gpu_addon`、`ssh_public_key`、`dtb`、`fd`、`ramdisk` 和 `output`。其他字段为 `ipsw`（路径或 URL）、`unique_chip_id`（十六进制字符串）、`jobs`（正整数）、`target`（`DEBUG` 或 `RELEASE`）、`boot_menu_theme`（`default` 或 `oc-like`，对应 `--boot-menu-theme` 或 `UNIXNU_BOOT_MENU_THEME`）、`kernel_args`（字符串数组）、`macos_user`（现有 macOS 账户）、`keep_awake`（布尔值）和 `passwordless_sudo`（布尔值）。桌面字段要求 `macos27` runtime；见 [macOS 桌面访问](#macos-桌面访问)。
+
+`root_partition` 选择根镜像的 GPT 目标（默认 `userdata`，对应 `--root-partition NAME`）。`root_partition_bytes` 提供按 4096 字节对齐的正整数容量（对应 `--root-partition-bytes BYTES`），目标不是 `userdata` 时必须设置。名称匹配 `[A-Za-z][A-Za-z0-9_-]{0,30}`。原生 UFS 根启动的 `ufs-root-partition` 绑定该选择，冲突内核参数会被拒绝而非覆盖。见[独立根存储](/zh/porting/dual-system-partition#选择根镜像目标)。
 
 `clang_bin` 选择包含 `clang`、`lld-link`、`llvm-lib` 和 `llvm-rc` 的 EDK II 工具目录，对应 `--clang-bin` 或 `CLANG_BIN`。`kernel_sdk` 和 `kernel_tools` 为内核编译与预链接选择导出的 iPhoneOS SDK 和工具链 `bin` 目录，对应命令行参数为 `--kernel-sdk`、`--kernel-tools`，环境变量为 `UNIXNU_KERNEL_SDK`、`UNIXNU_KERNEL_TOOLS`。
+
+### macOS 桌面访问
+
+`macos27` runtime 可配置 `macos_user` 指定现有本地账户；不会创建或修改账户。`ssh_public_key` 为其安装一个经过校验的 Ed25519 公钥。`keep_awake` 默认 `false`；配置现有账户时，启动任务仅在旧 plist 与 UnixNU 生成的服务完全一致时才卸载并删除旧防睡眠服务。它不会恢复之前未记录的 `pmset` 偏好。
+
+`passwordless_sudo` 默认 `false`。显式启用并配置 `macos_user` 后，启动任务会安装一条受管理的 sudoers 规则，仅授予该账户不受限的 `NOPASSWD: ALL`。这意味着任何能以该账户认证的人都可获得完整 root 权限。关闭该选项后，下次启动会只删除 UnixNU 管理的规则；请保留 `macos_user` 配置，直到撤销操作执行。SSH 私钥不会打入构建产物。
+
+```toml
+[build]
+macos_user = "<existing-account>"
+ssh_public_key = "/path/to/id_ed25519.pub"
+keep_awake = false
+passwordless_sudo = false
+```
 
 ```sh
 ./unixnu defconfig <device>_defconfig

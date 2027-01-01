@@ -12,3 +12,11 @@ jobs = 8
 target = "DEBUG"
 # boot_menu_theme = "oc-like"
 kernel_args = ["-v", "serial=3", "debug=0x14e"]
+# Optional existing-account desktop access for macos27.
+# macos_user = "desktop"
+# ssh_public_key = "../inputs/installation/ssh-dev/id_ed25519.pub"
+# keep_awake = false
+# passwordless_sudo = false
+# Optional independent GPT root target; use its verified capacity, not userdata geometry.
+# root_partition = "unixnu"
+# root_partition_bytes = 274877906944  # 256 GiB example only

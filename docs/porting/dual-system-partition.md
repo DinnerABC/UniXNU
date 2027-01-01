@@ -156,7 +156,31 @@ python3 scripts/dual_sys/partition.py verify --plan out/dual_sys/applied/plan.js
 adb -s SERIAL reboot system
 ```
 
-`unixnu` remains unformatted and may contain old userdata bytes. Before writing an image, check that the device port and flash command target `unixnu`: the default build command may still target Android's `userdata`. Image-builder and UFS-driver configuration remain separate tasks.
+`unixnu` remains unformatted and may contain old userdata bytes. The default root-image target is still Android's `userdata`; select the dedicated target before building an installation image.
+
+## Select the root-image target
+
+From the UniXNU checkout, save the target and its verified byte capacity in `unixnu.local.toml`:
+
+```toml
+[build]
+root_partition = "unixnu"
+root_partition_bytes = 274877906944
+```
+
+The capacity above is a **256 GiB example**, not an observed device layout. Obtain the actual capacity from the verified GPT and recovery block device before installation. A dedicated target requires an explicit positive integer capacity aligned to 4096 bytes; it never falls back to the board's userdata LBA geometry. Without these keys, the target remains `userdata` and its capacity comes from `[userdata] first_lba`, `last_lba` and `lba_bytes`. Names must match `[A-Za-z][A-Za-z0-9_-]{0,30}`: 1 to 31 ASCII characters, starting with a letter. This is a stricter subset of GPT's 36 UTF-16 code-unit name limit and fits the native components' 32-byte buffers.
+
+The equivalent per-command flags are:
+
+```sh
+./unixnu build userdata --root-partition unixnu --root-partition-bytes 274877906944
+```
+
+Keep the same inputs for the official [installation and packaging workflow](/porting/macos#build); `scripts/package.sh` is unchanged. The build target and output names remain `userdata` and `userdata-root.img`, but `userdata-root.json` records `root_partition`, `root_partition_bytes`, `capacity_source` and a flash command targeting `unixnu`. The official `package.manifest.json` records the same selection under `inputs.root_storage`.
+
+When the effective kernel arguments enable `native-ufs-root=1`, the payload automatically adds `ufs-root-partition=unixnu`. Board, local, command-line and install-confirmation arguments cannot override it with a conflicting name. Default userdata boots retain their original command line. This argument requires matching native UFS and device log-storage support; it does not configure generic UEFI `[[block_slice]]` entries. Rebuild the payload and boot image with the same inputs, check the manifest and actual partition capacity, then follow the device port's installation procedure. The existing 1000-byte command-line checks remain in force.
+
+This selection does not create a partition, obtain device LBAs, change Data UUIDs or regenerate installation seeds and policies. Keep the original installation inputs. Image construction and successful host tests do not demonstrate device boot or Android/macOS coexistence.
 
 ## F2FS size calculation
 

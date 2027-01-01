@@ -156,7 +156,31 @@ python3 scripts/dual_sys/partition.py verify --plan out/dual_sys/applied/plan.js
 adb -s SERIAL reboot system
 ```
 
-`unixnu` 尚未格式化，可能残留旧 userdata 字节。写入镜像前，确认设备配置和刷写命令指向 `unixnu`；默认构建命令仍可能指向 Android 的 `userdata`。镜像构建和 UFS 驱动需另行配置。
+`unixnu` 尚未格式化，可能残留旧 userdata 字节。根镜像默认目标仍为 Android 的 `userdata`；构建安装镜像前先选择独立目标。
+
+## 选择根镜像目标
+
+在 UniXNU 检出目录中，将目标及已验证的字节容量保存到 `unixnu.local.toml`：
+
+```toml
+[build]
+root_partition = "unixnu"
+root_partition_bytes = 274877906944
+```
+
+上述容量是 **256 GiB 示例**，不是实测设备布局。安装前必须从已验证的 GPT 和 recovery 块设备取得实际容量。独立目标要求显式提供正整数容量，并按 4096 字节对齐；绝不回落到板配置中 userdata 的 LBA 几何。未设置这些键时，目标仍为 `userdata`，容量来自 `[userdata] first_lba`、`last_lba` 和 `lba_bytes`。分区名必须匹配 `[A-Za-z][A-Za-z0-9_-]{0,30}`：1 至 31 个 ASCII 字符，首字符为字母。这比 GPT 的 36 个 UTF-16 代码单元限制更严格，可放入原生组件的 32 字节缓冲区。
+
+等价的单次命令选项为：
+
+```sh
+./unixnu build userdata --root-partition unixnu --root-partition-bytes 274877906944
+```
+
+官方[安装与打包工作流](/zh/porting/macos#build)必须使用同一组输入；`scripts/package.sh` 保持不变。构建目标和输出文件名仍为 `userdata` 与 `userdata-root.img`，但 `userdata-root.json` 明示 `root_partition`、`root_partition_bytes`、`capacity_source`，刷写命令指向 `unixnu`。官方 `package.manifest.json` 在 `inputs.root_storage` 中记录同一选择。
+
+有效内核参数启用 `native-ufs-root=1` 时，payload 自动加入 `ufs-root-partition=unixnu`。板配置、本地配置、命令行和安装确认参数不能用冲突名称覆盖它。默认 userdata 启动保留原有命令行。此参数要求配套的原生 UFS 和设备日志存储实现，不配置通用 UEFI `[[block_slice]]`。使用同一组输入重新构建 payload 和 boot 镜像，核对 manifest 与实际分区容量，再按设备移植的安装步骤操作。既有 1000 字节命令行检查不放宽。
+
+该选择不创建分区、不取得设备 LBA、不改变 Data UUID，也不重新生成安装种子与策略。保留原安装输入。镜像构建和主机测试成功不等于设备启动或 Android/macOS 共存验证。
 
 ## F2FS 容量计算
 

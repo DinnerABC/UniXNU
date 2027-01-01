@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import plistlib
 import re
+import shlex
 import shutil
 import struct
 import subprocess
@@ -22,6 +23,8 @@ import zlib
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from mesa_patch_identity import validate_recorded_patches
+from unixnu.config import desktop_access_options
+from unixnu.util import Error
 
 
 def run(*command, **kwargs):
@@ -221,7 +224,7 @@ def merge_launchd_cache(source, daemons, destination, job_environment=None, job_
             raise ValueError(f'launchd environment values for {label} must be strings')
         matches[0].setdefault('EnvironmentVariables', {}).update(environment)
     fields = {'UserName': str, 'EnableTransactions': bool, 'EnablePressuredExit': bool,
-              'ThrottleInterval': int}
+              'ThrottleInterval': int, 'ProgramArguments': list}
     for label, changes in (job_overrides or {}).items():
         matches = [jobs[key] for key, job in original['LaunchDaemons'].items() if job.get('Label') == label]
         if len(matches) != 1:
@@ -230,6 +233,8 @@ def merge_launchd_cache(source, daemons, destination, job_environment=None, job_
             raise ValueError('unsupported OS launchd job override: ' + label)
         for key, value in changes.items():
             if type(value) is not fields[key] or (key == 'ThrottleInterval' and value < 0):
+                raise ValueError(f'invalid {key} for OS launchd job {label}')
+            if key == 'ProgramArguments' and (not value or not all(isinstance(arg, str) for arg in value)):
                 raise ValueError(f'invalid {key} for OS launchd job {label}')
             if key == 'UserName' and not re.fullmatch('[a-z_][a-z0-9_-]*', value):
                 raise ValueError('invalid launchd user for ' + label)
@@ -302,6 +307,170 @@ def icon_cache_job():
     return dict(Label='org.unixnu.icon-cache.generation', RunAtLoad=True, ProgramArguments=['/bin/sh', '-c', command])
 
 
+# Password-free subset of make-macos-autologin-addon.py. All writes beneath the
+# selected home run as that account, never as root through a user-controlled link.
+DESKTOP_ACCOUNT = r'''uid=$(/usr/bin/id -u "$user")
+gid=$(/usr/bin/id -g "$user")
+case "$uid:$gid" in *[!0-9:]*|:*|*:) exit 1 ;; esac
+[ "$uid" -ge 501 ] || exit 1
+record="/Users/$user"
+[ "$(/usr/bin/dscl . -read "$record" UniqueID | /usr/bin/cut -d ' ' -f 2-)" = "$uid" ] || exit 1
+[ "$(/usr/bin/dscl . -read "$record" PrimaryGroupID | /usr/bin/cut -d ' ' -f 2-)" = "$gid" ] || exit 1
+home=$(/usr/bin/dscl . -read "$record" NFSHomeDirectory | /usr/bin/cut -d ' ' -f 2-)
+case "$home" in /Users/*) ;; *) exit 1 ;; esac
+[ -d "$home" ] && [ ! -L "$home" ] || exit 1
+[ "$(cd "$home" && /bin/pwd -P)" = "$home" ] || exit 1
+[ "$(/usr/bin/stat -f '%u' "$home")" = "$uid" ] || exit 1
+'''
+
+DESKTOP_AUTHORIZED_KEY = r'''set -eu
+umask 077
+home=$1 uid=$2 gid=$3 key=$4
+ssh="$home/.ssh"
+[ ! -L "$ssh" ] || exit 1
+if [ -e "$ssh" ]; then
+    [ -d "$ssh" ] && [ "$(/usr/bin/stat -f '%u' "$ssh")" = "$uid" ] || exit 1
+else
+    /bin/mkdir "$ssh"
+fi
+/usr/sbin/chown "$uid:$gid" "$ssh"
+/bin/chmod 700 "$ssh"
+authorized="$ssh/authorized_keys"
+[ ! -L "$authorized" ] || exit 1
+if [ -e "$authorized" ]; then
+    [ -f "$authorized" ] && [ "$(/usr/bin/stat -f '%u' "$authorized")" = "$uid" ] || exit 1
+    [ "$(/usr/bin/stat -f '%l' "$authorized")" = 1 ] || exit 1
+else
+    : > "$authorized"
+fi
+# Compare key material, retaining existing comments, options and unrelated keys.
+if ! /usr/bin/awk -v key="$key" '($1 " " $2) == key { found=1 } END { exit !found }' "$authorized"; then
+    /usr/bin/printf '\n%s\n' "$key" >> "$authorized"
+fi
+/usr/sbin/chown "$uid:$gid" "$authorized"
+/bin/chmod 600 "$authorized"
+'''
+
+DESKTOP_PASSWORDLESS_SUDO = r'''(
+set -eu
+sudoers_dir=/private/etc/sudoers.d
+managed="$sudoers_dir/unixnu_development_sudo"
+[ -d "$sudoers_dir" ] && [ ! -L "$sudoers_dir" ] || exit 1
+[ "$(/usr/bin/stat -f '%u:%g' "$sudoers_dir")" = 0:0 ] || exit 1
+expected="$user ALL=(ALL) NOPASSWD: ALL"
+umask 077
+candidate=$(/usr/bin/mktemp "$sudoers_dir/.unixnu_development_sudo.XXXXXXXX") || exit 1
+installed=0
+trap '/bin/rm -f "$candidate"' EXIT
+/usr/bin/printf '%s\n' "$expected" > "$candidate" || exit 1
+/usr/sbin/chown root:wheel "$candidate" || exit 1
+/bin/chmod 0440 "$candidate" || exit 1
+/usr/sbin/visudo -c -f "$candidate" >/dev/null || exit 1
+if [ -e "$managed" ] || [ -L "$managed" ]; then
+    [ -f "$managed" ] && [ ! -L "$managed" ] || exit 1
+    [ "$(/usr/bin/stat -f '%u:%g' "$managed")" = 0:0 ] || exit 1
+    /usr/bin/cmp -s "$candidate" "$managed" || exit 1
+    /bin/rm -f "$candidate"
+else
+    /bin/mv "$candidate" "$managed" || exit 1
+    installed=1
+fi
+if /usr/sbin/visudo -c >/dev/null 2>&1 && \
+   /usr/bin/sudo -n -l -U "$user" 2>/dev/null | /usr/bin/grep -F -q 'NOPASSWD: ALL'; then
+    exit 0
+fi
+if [ "$installed" = 1 ] && [ -f "$managed" ] && [ ! -L "$managed" ] &&
+   [ "$(/bin/cat "$managed")" = "$expected" ]; then
+    /bin/rm -f "$managed"
+fi
+exit 1
+)
+'''
+
+DESKTOP_PASSWORDLESS_SUDO_REVOKE = r'''set -eu
+managed=/private/etc/sudoers.d/unixnu_development_sudo
+if [ -e "$managed" ] || [ -L "$managed" ]; then
+    [ -f "$managed" ] && [ ! -L "$managed" ] || exit 1
+    [ "$(/usr/bin/stat -f '%u:%g' "$managed")" = 0:0 ] || exit 1
+    expected="$user ALL=(ALL) NOPASSWD: ALL"
+    [ "$(/bin/cat "$managed")" = "$expected" ] || exit 1
+    /bin/rm -f "$managed"
+fi
+'''
+
+DESKTOP_LEGACY_AWAKE_CLEANUP = r'''awake=/Library/LaunchDaemons/org.unixnu.desktop-awake.plist
+if [ -f "$awake" ] && [ ! -L "$awake" ] &&
+   [ "$(/usr/bin/stat -f '%u:%g' "$awake")" = 0:0 ]; then
+    digest=$(/usr/bin/shasum -a 256 < "$awake" | /usr/bin/awk '{print $1}') || exit 1
+    if [ "$digest" = "$legacy_awake_sha256" ]; then
+        if service=$(/bin/launchctl print system/org.unixnu.desktop-awake 2>/dev/null); then
+            if /usr/bin/printf '%s\n' "$service" | /usr/bin/grep -F -q "path = $awake"; then
+                /bin/launchctl bootout system/org.unixnu.desktop-awake || exit 1
+                /bin/rm -f "$awake" || exit 1
+            fi
+        else
+            /bin/rm -f "$awake" || exit 1
+        fi
+    fi
+fi
+'''
+
+
+def desktop_awake_job():
+    return dict(Label='org.unixnu.desktop-awake', RunAtLoad=True, KeepAlive=True,
+                ProgramArguments=['/usr/bin/caffeinate', '-d', '-i', '-s'])
+
+
+def desktop_access_jobs(request):
+    """Opt-in SSH, sudo and idle policy for an existing account; no login changes."""
+    options, key = desktop_access_options(request, request.get('target'))
+    expected = request.get('ssh_public_key_sha256')
+    if expected is not None and expected != options['ssh_public_key_sha256']:
+        raise Error('ssh_public_key changed after the runtime request was prepared; retry')
+    if not key and not options['keep_awake'] and not options['macos_user']:
+        return {}
+    command = 'set -eu\n'
+    if options['macos_user']:
+        command += 'user=' + shlex.quote(options['macos_user']) + '\n' + DESKTOP_ACCOUNT
+    if options['macos_user'] and not options['keep_awake']:
+        awake_data = plistlib.dumps(desktop_awake_job(), fmt=plistlib.FMT_XML)
+        awake_digest = hashlib.sha256(awake_data).hexdigest()
+        command += 'legacy_awake_sha256=' + shlex.quote(awake_digest) + '\n' + DESKTOP_LEGACY_AWAKE_CLEANUP
+    if options['passwordless_sudo']:
+        command += DESKTOP_PASSWORDLESS_SUDO
+    elif options['macos_user']:
+        command += DESKTOP_PASSWORDLESS_SUDO_REVOKE
+    if key:
+        command += 'key=' + shlex.quote(key) + '\n'
+        command += ('/usr/bin/sudo -n -H -u "$user" /bin/sh -c ' + shlex.quote(DESKTOP_AUTHORIZED_KEY) +
+                    ' unixnu-desktop "$home" "$uid" "$gid" "$key"\n'
+                    '[ -f /System/Library/LaunchDaemons/ssh.plist ] || exit 1\n'
+                    '/bin/launchctl enable system/com.openssh.sshd\n'
+                    '/bin/launchctl print system/com.openssh.sshd >/dev/null 2>&1 || '
+                    '/bin/launchctl bootstrap system /System/Library/LaunchDaemons/ssh.plist\n')
+    if options['keep_awake']:
+        command += '/usr/bin/pmset -a displaysleep 0 sleep 0\n'
+        if options['macos_user']:
+            command += ('/usr/bin/sudo -n -H -u "$user" /usr/bin/defaults -currentHost write '
+                        'com.apple.screensaver idleTime -int 0\n')
+    jobs = {'org.unixnu.desktop-access': dict(Label='org.unixnu.desktop-access', RunAtLoad=True,
+                                            ProgramArguments=['/bin/sh', '-c', command])}
+    if options['keep_awake']:
+        jobs['org.unixnu.desktop-awake'] = desktop_awake_job()
+    return jobs
+
+
+def add_desktop_access(addon, work, jobs):
+    """Extend the current source-built desktop addon without replacing GPU/BT entries."""
+    directory = work / 'desktop-access-jobs'
+    directory.mkdir()
+    for label, job in jobs.items():
+        (directory / (label + '.plist')).write_bytes(plistlib.dumps(job, fmt=plistlib.FMT_XML))
+    candidate = work / 'desktop-access-addon.bin'
+    script('addon-add-dir.py', addon, candidate, 'Library/LaunchDaemons', directory)
+    return candidate
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--request', type=Path, required=True)
@@ -311,6 +480,9 @@ def main():
     addon = Path(request['gpu_addon']) if request.get('gpu_addon') else None
     trust = Path(request['trust_cache']) if request.get('trust_cache') else None
     want_addon = request.get('gpu_addon_enabled', True)
+    desktop_jobs = desktop_access_jobs(request)
+    if desktop_jobs and (addon is not None or not want_addon):
+        raise Error('desktop access requires the current source-built macOS GPU addon; omit gpu_addon')
     with tempfile.TemporaryDirectory(prefix='prepare-', dir=out) as td:
         work = Path(td)
         if not seed.is_file() or (addon is None and want_addon):
@@ -475,6 +647,54 @@ def main():
             script('addon-add-dir.py', addon, candidate, 'Library/User Template/Non_localized', template)
             addon = out / 'template-addon.bin'
             candidate.replace(addon)
+            # macOS: corebrightnessd selects VMBLControl under vmm-present, leaving the brightness slider disabled.
+            # Route its Foundation dependency through BacklightMode so initBLControl: receives mode 1 (physical),
+            # and stage it under libexec/ (union-mounted over /usr/libexec).
+            sys.path.insert(0, str(ROOT / 'scripts/appsync'))
+            from macho import add_dylib
+            cb_work = work / 'backlight-mode'
+            cb_lib = cb_work / 'lib'
+            cb_libexec = cb_work / 'libexec'
+            cb_os = cb_work / 'os'
+            for d in (cb_lib, cb_libexec, cb_os):
+                d.mkdir(parents=True)
+            sdk = subprocess.run(['xcrun', '--sdk', 'macosx', '--show-sdk-path'],
+                                 check=True, capture_output=True, text=True).stdout.strip()
+            dylib_path = cb_lib / 'libUniXNUBacklightMode.dylib'
+            run('xcrun', 'clang', '-target', 'arm64e-apple-macos27.0', '-isysroot', sdk,
+                '-fobjc-arc', '-O2', '-Wall', '-Wextra', '-Werror', '-framework', 'Foundation', '-framework', 'IOKit',
+                '-dynamiclib', ROOT / 'scripts/appsync/BacklightMode.m',
+                '-install_name', '/usr/lib/libUniXNUBacklightMode.dylib',
+                '-Wl,-reexport_framework,Foundation', '-o', dylib_path)
+            run('codesign', '--force', '--sign', '-', '--pagesize', '4096',
+                '--digest-algorithm', 'sha256', '--identifier', 'org.unixnu.backlight-mode', dylib_path)
+            run('codesign', '--verify', '--strict', dylib_path)
+            with os_mount(request['os_image'], cb_os) as mount:
+                orig_cb = mount / 'usr/libexec/corebrightnessd'
+                thin_cb = cb_work / 'corebrightnessd.arm64e'
+                run('lipo', orig_cb, '-thin', 'arm64e', '-output', thin_cb)
+                cb_bytes = thin_cb.read_bytes()
+                patched_cb = add_dylib(
+                    cb_bytes, '/usr/lib/libUniXNUBacklightMode.dylib',
+                    hashlib.sha256(cb_bytes).hexdigest(),
+                    b'/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation')
+                dest_cb = cb_libexec / 'corebrightnessd'
+                dest_cb.write_bytes(patched_cb)
+                dest_cb.chmod(0o755)
+                run('codesign', '--force', '--sign', '-', '--pagesize', '4096',
+                    '--digest-algorithm', 'sha256',
+                    '--preserve-metadata=identifier,entitlements,flags', dest_cb)
+                run('codesign', '--verify', '--strict', dest_cb)
+                orig_ent = subprocess.run(['codesign', '-d', '--entitlements', ':-', str(orig_cb)],
+                                          check=True, capture_output=True).stdout
+                new_ent = subprocess.run(['codesign', '-d', '--entitlements', ':-', str(dest_cb)],
+                                         check=True, capture_output=True).stdout
+                if orig_ent != new_ent:
+                    raise ValueError('corebrightnessd entitlements changed')
+            candidate = work / 'backlight-addon.bin'
+            script('addon-add-dir.py', addon, candidate, 'lib', cb_lib, 'libexec', cb_libexec)
+            addon = out / 'backlight-addon.bin'
+            candidate.replace(addon)
         test_scripts = os.environ.get('UNIXNU_MACOS_TEST')
         if request.get('target') == 'macos27' and addon is not None:
             jobs = work / 'desktop-jobs'
@@ -522,6 +742,11 @@ def main():
                    'Library/LaunchAgents', jobs_a)
             addon = out / 'test-addon.bin'
             candidate.replace(addon)
+        # Merge before enumerating trust hashes, after all current GPU/BT/desktop layers.
+        if desktop_jobs:
+            candidate = add_desktop_access(addon, work, desktop_jobs)
+            addon = out / 'desktop-access-addon.bin'
+            candidate.replace(addon)
         if trust is not None and (request.get('wifi_tool') or bluetooth_report is not None or appsync_report is not None
                                   or absent_report is not None):
             # Keep every original module intact. Append only absent hashes;
@@ -559,7 +784,8 @@ def main():
             trust = out / 'owner-trust.bundle'
             candidate.replace(trust)
         (out / 'generated.json').write_text(json.dumps(dict(data_ramdisk=str(seed), gpu_addon=str(addon) if addon else None,
-                                                          trust_cache=str(trust)), indent=2) + '\n')
+                                                          trust_cache=str(trust),
+                                                          runtime_fingerprint=request.get('runtime_fingerprint')), indent=2) + '\n')
 
 
 if __name__ == '__main__':

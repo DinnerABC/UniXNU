@@ -42,8 +42,16 @@ def common():
     p.add_argument('--data-ramdisk', metavar='FILE', help='preserved Data ramdisk seed for this installation')
     p.add_argument('--init-data', action='store_true', help='create and retain a new Data seed from the IPSW for a FIRST installation; requires kernel build')
     p.add_argument('--gpu-addon', metavar='FILE', help='GPU addon file (scripts/make-gpu-addon.py) the kernel writes into the Data volume at boot')
+    p.add_argument('--macos-user', metavar='NAME', help='existing macOS account for desktop SSH, screensaver policy and optional sudo; creates no account')
+    p.add_argument('--ssh-public-key', metavar='FILE', help='OpenSSH Ed25519 public key for --macos-user; requires a source-built macOS addon')
+    p.add_argument('--keep-awake', action=argparse.BooleanOptionalAction, default=None,
+                   help='macOS desktop: prevent display/system idle sleep (default: off); with --macos-user also disable its idle screensaver')
+    p.add_argument('--passwordless-sudo', action=argparse.BooleanOptionalAction, default=None,
+                   help='macOS development only: grant unrestricted passwordless sudo to --macos-user (default: off)')
     p.add_argument('--unique-chip-id', metavar='HEX', help='platform seed for the device tree; or UNIXNU_UNIQUE_CHIP_ID')
     p.add_argument('--ipsw', metavar='PATH_OR_URL', help='the target IPSW: a local file or an https URL (default: url of board.toml [ipsw]); or UNIXNU_IPSW')
+    p.add_argument('--root-partition', metavar='NAME', help='root-image GPT target (default: userdata); 1 to 31 ASCII characters, starting with a letter')
+    p.add_argument('--root-partition-bytes', type=int, metavar='BYTES', help='positive 4096-byte-aligned target capacity; required for a root target other than userdata')
     p.add_argument('--dry-run', action='store_true', help='userdata: check sizes and pins, write nothing')
     p.add_argument('--object', action='append', default=[], metavar='NAME=FILE[:OFFSET]',
                    help='userdata: add a data object the kernel reads itself (policy table, firmware), '
@@ -276,7 +284,7 @@ def cmd_status(ctx):
     if ctx.args.json:
         print(json.dumps({'schema_version': ctx.schema_version, 'device': str(ctx.device), 'name': ctx.name,
                           'output': str(ctx.work), 'configuration': ctx.config_name,
-                          'build_config': ctx.args.build_config,
+                          'build_config': ctx.args.build_config, 'root_storage': ctx.root_storage,
                           'config_path': str(ctx.config_path), 'configured': ctx.config_path.is_file(),
                           'profiles': {key: str(value) for key, value in ctx.profile_roots.items()},
                           'configuration_sources': [str(path) for path in ctx.profile_files],

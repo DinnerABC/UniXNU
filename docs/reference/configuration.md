@@ -24,9 +24,25 @@ kernel_args = ["-v", "serial=3", "debug=0x14e"]
 
 Replace the placeholders with your port's inputs. Relative paths start at the configuration file's directory. Command-line flags take priority, followed by environment variables, then this file, then device defaults. `kernel_args` overrides board arguments by name; `--kernel-arg` overrides local arguments by name.
 
-Supported path keys are `device`, `out`, `uefi`, `edk2`, `clang_bin`, `kernel_sdk`, `kernel_tools`, `kernelcache`, `kernel`, `trust_cache`, `owner_trust_cache`, `data_ramdisk`, `gpu_addon`, `dtb`, `fd`, `ramdisk`, and `output`. Other keys are `ipsw` (path or URL), `unique_chip_id` (hex string), `jobs` (positive integer), `target` (`DEBUG` or `RELEASE`), `boot_menu_theme` (`default` or `oc-like`, corresponding to `--boot-menu-theme` or `UNIXNU_BOOT_MENU_THEME`), and `kernel_args` (string array). `ramdisk = "none"` selects an empty boot-image ramdisk.
+Supported path keys are `device`, `out`, `uefi`, `edk2`, `clang_bin`, `kernel_sdk`, `kernel_tools`, `kernelcache`, `kernel`, `trust_cache`, `owner_trust_cache`, `data_ramdisk`, `gpu_addon`, `ssh_public_key`, `dtb`, `fd`, `ramdisk`, and `output`. Other keys are `ipsw` (path or URL), `unique_chip_id` (hex string), `jobs` (positive integer), `target` (`DEBUG` or `RELEASE`), `boot_menu_theme` (`default` or `oc-like`, corresponding to `--boot-menu-theme` or `UNIXNU_BOOT_MENU_THEME`), `kernel_args` (string array), `macos_user` (existing macOS account), `keep_awake` (boolean) and `passwordless_sudo` (boolean). Desktop fields require the `macos27` runtime; see [macOS desktop access](#macos-desktop-access).
+
+`root_partition` selects the root-image GPT target (default `userdata`; `--root-partition NAME`). `root_partition_bytes` supplies a positive 4096-byte-aligned integer capacity (`--root-partition-bytes BYTES`), required when the target is not `userdata`. Names match `[A-Za-z][A-Za-z0-9_-]{0,30}`. For native UFS root boots, `ufs-root-partition` is bound to this selection and conflicting kernel arguments are rejected rather than overridden. See [independent root storage](/porting/dual-system-partition#select-the-root-image-target).
 
 `clang_bin` selects the EDK II tool directory containing `clang`, `lld-link`, `llvm-lib` and `llvm-rc` (`--clang-bin` or `CLANG_BIN`). `kernel_sdk` and `kernel_tools` select an exported iPhoneOS SDK and toolchain `bin` directory for kernel compilation and prelink. Their command-line options are `--kernel-sdk` and `--kernel-tools`; their environment variables are `UNIXNU_KERNEL_SDK` and `UNIXNU_KERNEL_TOOLS`.
+
+### macOS desktop access
+
+For the `macos27` runtime, `macos_user` names an existing local account; it does not create or change the account. `ssh_public_key` installs one validated Ed25519 public key for that account. `keep_awake` defaults to `false`; with an existing account configured, the boot job removes the legacy UnixNU awake service only when its plist matches the generated service exactly. It does not restore `pmset` preferences whose earlier values were not recorded.
+
+`passwordless_sudo` defaults to `false`. When explicitly enabled with `macos_user`, the boot job installs a managed sudoers rule granting that one account unrestricted `NOPASSWD: ALL`. This is full root access for anyone who can authenticate as that account. Disabling the option removes only the managed UnixNU rule on the next boot; keep `macos_user` configured until revocation has run. The SSH private key is never included in the build.
+
+```toml
+[build]
+macos_user = "<existing-account>"
+ssh_public_key = "/path/to/id_ed25519.pub"
+keep_awake = false
+passwordless_sudo = false
+```
 
 ```sh
 ./unixnu defconfig <device>_defconfig
