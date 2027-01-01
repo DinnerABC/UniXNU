@@ -1,4 +1,4 @@
-"""Userdata payload: the raw image for the device's `userdata` partition.
+"""Root-image payload: the raw image for the selected GPT partition (default `userdata`).
 
 It holds the unchanged OS and SystemOS disk images of the IPSW, byte for byte, behind a small manifest
 (the SHNGROOT layout the native UFS root driver reads):
@@ -31,6 +31,7 @@ import subprocess
 from pathlib import Path
 
 from . import udif
+from .config import root_storage
 from .ipsw import Ipsw
 from .util import Error, log, run, sha256_file, tool
 
@@ -87,10 +88,12 @@ def build(ctx, dry_run=False):
     spec = ctx.board.get('userdata')
     if not spec:
         raise Error('board.toml has no [userdata]')
+    storage = root_storage(ctx, require_capacity=True)
+    partition, capacity = storage['root_partition'], storage['root_partition_bytes']
+    log(f'userdata: target {partition}, capacity {capacity} bytes ({storage["capacity_source"]})')
     if platform.system() == 'Darwin':
         tool('hdiutil', 'the disk images are attached with macOS hdiutil')
     source = Ipsw(ctx)
-    capacity = (spec['last_lba'] - spec['first_lba'] + 1) * spec.get('lba_bytes', 4096)
     windows = []
     for window in spec.get('windows', []):
         try:
@@ -133,7 +136,7 @@ def build(ctx, dry_run=False):
     total = cursor
     log(f'userdata: image {total} bytes ({total / 2**30:.2f} GiB) in a partition of {capacity} bytes')
     if total > capacity:
-        raise Error('the image is larger than the userdata partition')
+        raise Error(f'the image is larger than the {partition} partition ({capacity} bytes)')
     for name, dmg in sources:
         log(f'userdata: {name} from {dmg.name}')
     out, image, report = paths(ctx)
@@ -177,8 +180,10 @@ def build(ctx, dry_run=False):
     data = {'image_bytes': total, 'image_sha256': sha256_file(image), 'manifest_sha256': hashlib.sha256(bytes(header)).hexdigest(),
             'windows': [{'name': n, 'offset': o, 'size': s, 'sha256': d.hex()} for n, o, s, d in entries],
             'objects': [{'name': n, 'offset': o, 'size': s, 'sha256': d.hex()} for n, o, s, d in object_entries],
-            'userdata_bytes': capacity, 'flash_command': f'fastboot flash userdata {image}',
+            **storage, 'flash_command': f'fastboot flash {partition} {image}',
             'source': 'remote' if source.remote else 'local', 'hardware_tested': False}
+    if partition == 'userdata':
+        data['userdata_bytes'] = capacity  # Preserve the legacy report field only for userdata.
     report.write_text(json.dumps(data, indent=2) + '\n')
     log(f'userdata: {image}')
     log(f'flash it yourself with: {data["flash_command"]}')

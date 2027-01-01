@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 
 from . import payload
+from .config import root_storage
 from .util import Error, git, log, sha256_file
 
 MAX_COMMAND_LINE = 1000
@@ -25,6 +26,7 @@ def command_line(ctx):
 
 
 def write_manifest(ctx, modules, patch_order, files):
+    payload.require_complete(ctx)
     revisions = {}
     for (kind, name), module in sorted(modules.items()):
         revision = module.commit
@@ -36,6 +38,7 @@ def write_manifest(ctx, modules, patch_order, files):
         revisions[f'{kind}:{name}'] = revision
     manifest = {'device': ctx.name, 'os_profile': ctx.work.parent.name, 'configuration': ctx.config_name,
                 'revisions': revisions, 'patches': [str(path) for path in patch_order],
+                'inputs': {'root_storage': root_storage(ctx)},
                 'kernel_command_line': command_line(ctx),
                 'kernel_command_line_bytes': len(command_line(ctx)),
                 'outputs': {name: {'bytes': path.stat().st_size, 'sha256': sha256_file(path)} for name, path in files.items()}}
@@ -51,6 +54,9 @@ def write_manifest(ctx, modules, patch_order, files):
 
 def verify(ctx, files, manifest):
     recorded = json.loads(manifest.read_text())
+    payload.require_complete(ctx)
+    if recorded.get('inputs', {}).get('root_storage') != root_storage(ctx):
+        raise Error('root storage differs from the package manifest')
     for name, path in files.items():
         if not path.is_file():
             raise Error(f'output missing: {name} ({path})')

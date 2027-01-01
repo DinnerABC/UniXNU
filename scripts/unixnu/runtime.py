@@ -3,6 +3,7 @@
 The board supplies a builder. An existing Data seed is immutable: generating a
 replacement is an explicit first-install operation, never a cache-miss fallback.
 """
+import hashlib
 import importlib.util
 import json
 import os
@@ -11,6 +12,7 @@ import sys
 import uuid
 from pathlib import Path
 
+from .config import desktop_access_options
 from .ipsw import Ipsw
 from .util import Error, log, run, sha256_file
 
@@ -48,15 +50,36 @@ def bind_seed(ctx, seed, kernel_build=False):
     return identity
 
 
+def runtime_fingerprint(request):
+    """Include local policy and public-key contents, not just their filesystem paths."""
+    inputs = {key: value for key, value in request.items() if key != 'runtime_fingerprint'}
+    return hashlib.sha256(json.dumps(inputs, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
 def prepare(ctx, kernel_build=False):
-    spec = ctx.board.get('payload', {}).get('runtime')
-    if not spec or not spec.get('enabled', True):
-        from .payload import check_data_input
-        check_data_input(ctx, getattr(ctx.args, 'data_ramdisk', None))
-        return
-    if getattr(ctx, '_runtime_prepared', False):
-        return
     args = ctx.args
+    spec = ctx.board.get('payload', {}).get('runtime')
+    desktop, _ = desktop_access_options(vars(args), spec.get('target') if spec else None)
+    desktop_identity = runtime_fingerprint(desktop)
+    if not spec or not spec.get('enabled', True):
+        if desktop['macos_user'] or desktop['ssh_public_key'] or desktop['keep_awake'] or desktop['passwordless_sudo']:
+            raise Error('desktop access requires an enabled macos27 runtime')
+        from .payload import check_data_input
+        check_data_input(ctx, getattr(args, 'data_ramdisk', None))
+        return
+    if (getattr(ctx, '_runtime_prepared', False) and
+            getattr(ctx, '_runtime_desktop_identity', None) == desktop_identity):
+        return
+    # prepare() replaces CLI inputs with its outputs. On a policy/key change in
+    # the same context, rebuild from the original source selection, not those outputs.
+    if getattr(ctx, '_runtime_prepared', False):
+        for name, value in ctx._runtime_explicit_inputs.items():
+            setattr(args, name, value)
+    ctx._runtime_explicit_inputs = {name: getattr(args, name, None)
+                                   for name in ('data_ramdisk', 'owner_trust_cache', 'trust_cache', 'gpu_addon')}
+    if (desktop['ssh_public_key'] or desktop['keep_awake'] or desktop['passwordless_sudo']) and (
+            getattr(args, 'gpu_addon', None) or not spec.get('gpu_addon', True)):
+        raise Error('desktop access requires a source-built addon; omit --gpu-addon')
     out = ctx.work / 'runtime'
     out.mkdir(parents=True, exist_ok=True)
     seed = Path(args.data_ramdisk).expanduser().resolve() if args.data_ramdisk else out / 'data.dbr'
@@ -95,7 +118,7 @@ def prepare(ctx, kernel_build=False):
     request = dict(spec, tree=str(ctx.tree), device=str(ctx.device), output=str(out),
                    data_ramdisk=str(seed), init_data=init, gpu_addon_enabled=want_addon,
                    gpu_addon=str(Path(addon).expanduser().resolve()) if addon else None,
-                   trust_cache=str(Path(trust).expanduser().resolve()) if trust else None)
+                   trust_cache=str(Path(trust).expanduser().resolve()) if trust else None, **desktop)
     if spec.get('appsync'):
         if spec.get('target') != 'ios27' or spec.get('build') != '24A446':
             raise Error('AppSync currently requires the inspected iPadOS 27 build 24A446')
@@ -104,6 +127,7 @@ def prepare(ctx, kernel_build=False):
         if bluetooth.path is None:
             raise Error('QcaBluetooth source missing; run unixnu fetch')
         request['bluetooth_component'] = str(bluetooth.path.resolve())
+    fingerprint = runtime_fingerprint(request)
     if (not seed.is_file() or not trust or (want_addon and not addon) or spec.get('wifi_tool') or spec.get('bluetooth_tool') or spec.get('appsync') or
             spec.get('firmware_tools')):
         source = Ipsw(ctx)
@@ -116,6 +140,8 @@ def prepare(ctx, kernel_build=False):
                                        for window in ctx.board['userdata']['windows']]
         if not trust:
             request['trust_modules'] = [str(source.extract(name)) for name in spec['trust_components']]
+        fingerprint = runtime_fingerprint(request)
+        request['runtime_fingerprint'] = fingerprint
         request_path = out / 'request.json'
         request_path.write_text(json.dumps(request, indent=2) + '\n')
         report = out / 'generated.json'
@@ -136,6 +162,8 @@ def prepare(ctx, kernel_build=False):
         args.trust_cache = str(trust)
     inputs = {name: {'path': str(path), 'sha256': sha256_file(Path(path))}
               for name, path in [('data_ramdisk', seed), ('trust_cache', trust), ('gpu_addon', addon)] if path}
-    (out / 'inputs.json').write_text(json.dumps(dict(inputs=inputs, data_volume_uuid=identity), indent=2) + '\n')
+    (out / 'inputs.json').write_text(json.dumps(dict(inputs=inputs, data_volume_uuid=identity,
+                                                   desktop_access=desktop, runtime_fingerprint=fingerprint), indent=2) + '\n')
     log(f'runtime: Data UUID {identity}; preserved seed sha256 {inputs["data_ramdisk"]["sha256"]}')
+    ctx._runtime_desktop_identity = desktop_identity
     ctx._runtime_prepared = True
